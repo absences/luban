@@ -18,12 +18,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Text.Json;
 using Luban.DataLoader;
 using Luban.Datas;
 using Luban.DataVisitors;
 using Luban.Defs;
 using Luban.Utils;
-using System.Text.Json;
 
 namespace Luban.DataExporter.Builtin.Json;
 
@@ -78,7 +78,7 @@ public class JsonDataVisitor : IDataActionVisitor<Utf8JsonWriter>
 
     public virtual void Accept(DDateTime type, Utf8JsonWriter x)
     {
-        x.WriteNumberValue(type.UnixTimeOfCurrentContext());
+        x.WriteNumberValue(type.UnixTime);
     }
 
     public virtual void Accept(DBean type, Utf8JsonWriter x)

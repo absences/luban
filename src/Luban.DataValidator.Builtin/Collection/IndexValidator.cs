@@ -34,10 +34,7 @@ public class IndexValidator : DataValidatorBase
 
     private int _fieldIndex;
 
-    public IndexValidator()
-    {
-
-    }
+    public IndexValidator() { }
 
     public override void Compile(DefField field, TType type)
     {
@@ -85,8 +82,17 @@ public class IndexValidator : DataValidatorBase
             DType fieldData = ((DBean)ele).Fields[_fieldIndex];
             if (fieldData != null && !values.Add(fieldData))
             {
-                s_logger.Error(MessageCatalog.Format("error.validator.index.duplicate", DataValidatorContext.CurrentRecordPath, data, Source, Args, fieldData));
-                GenerationContext.Current.LogValidatorFail(this);
+                Fail(
+                    ctx,
+                    fieldData,
+                    "error.validator.index.duplicate",
+                    new { uniqueField = Args },
+                    ctx.RecordPath,
+                    data,
+                    ctx.Source,
+                    Args,
+                    fieldData
+                );
             }
         }
     }

@@ -35,14 +35,25 @@ public class FlatBuffersSchemaTarget : AllInOneTemplateCodeTargetBase
 
     protected override string FileSuffixName => "fbs";
 
-    protected override ICodeStyle CodeStyle => CodeFormatManager.Ins.NoneCodeStyle;
+    protected override ICodeStyle CodeStyle => Context.CodeFormat.NoneCodeStyle;
 
     protected override string DefaultOutputFileName => "schema.fbs";
 
     private static readonly HashSet<string> s_preservedKeyWords = new()
     {
         // flatbuffers schema preserved key words
-        "namespace", "enum", "struct", "union", "table", "root_table", "rpc_service", "file_extension", "attribute", "deprecated", "force_align", "include"
+        "namespace",
+        "enum",
+        "struct",
+        "union",
+        "table",
+        "root_table",
+        "rpc_service",
+        "file_extension",
+        "attribute",
+        "deprecated",
+        "force_align",
+        "include",
     };
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_preservedKeyWords;
@@ -51,11 +62,8 @@ public class FlatBuffersSchemaTarget : AllInOneTemplateCodeTargetBase
     {
         ctx.PushGlobal(new FlatBuffersTemplateExtension());
 
-        var maps = CollectKeyValueEntry(GenerationContext.Current.ExportBeans).KeyValueEntries.Values;
-        ctx.PushGlobal(new ScriptObject()
-        {
-            {"__maps", maps},
-        });
+        var maps = CollectKeyValueEntry(Context.Data.ExportBeans).KeyValueEntries.Values;
+        ctx.PushGlobal(new ScriptObject() { { "__maps", maps } });
     }
 
     private MapKeyValueEntryCollection CollectKeyValueEntry(List<DefBean> beans)

@@ -18,14 +18,16 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Defs;
 using System.Text;
+using Luban.Defs;
 
 namespace Luban.CodeTarget;
 
 public interface ICodeTarget
 {
     string Name { get; }
+
+    void Initialize(CodeTargetContext context);
 
     void ValidateDefinition(GenerationContext ctx);
 

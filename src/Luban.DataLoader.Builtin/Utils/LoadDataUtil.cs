@@ -18,11 +18,11 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
+using System.Text;
 using Luban.Datas;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.Types;
-using System.Text;
 
 namespace Luban.DataLoader.Builtin.Utils;
 
@@ -81,13 +81,23 @@ static class LoadDataUtil
     //        System.Globalization.CultureInfo.InvariantCulture);
     //    return new DDateTime(TimeZoneInfo.ConvertTimeToUtc(dateTime, timeZoneInfo));
     //}
-    private static readonly string[] dateTimeFormats = new string[] {
-        "yyyy-M-d HH:mm:ss", "yyyy-M-d HH:mm", "yyyy-M-d HH", "yyyy-M-d",
+    private static readonly string[] dateTimeFormats = new string[]
+    {
+        "yyyy-M-d HH:mm:ss",
+        "yyyy-M-d HH:mm",
+        "yyyy-M-d HH",
+        "yyyy-M-d",
         //"yyyy/MM/dd HH:mm:ss", "yyyy/MM/dd HH:mm", "yyyy/MM/dd HH", "yyyy/MM/dd",
     };
+
     public static DDateTime CreateDateTime(string x)
     {
-        DateTime dateTime = DateTime.ParseExact(x, dateTimeFormats, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.None);
+        DateTime dateTime = DateTime.ParseExact(
+            x,
+            dateTimeFormats,
+            System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None
+        );
         //return new DDateTime(TimeZoneInfo.ConvertTime(dateTime, TimeZoneUtil.DefaultTimeZone, TimeZoneInfo.Utc));
         return new DDateTime(dateTime);
     }
@@ -122,6 +132,7 @@ static class LoadDataUtil
     {
         return s.Replace("\\", "\\\\").Replace("\"", "\\\"");
     }
+
     public static string UnEscapeString(string s)
     {
         return s.Replace("\\\"", "\"").Replace("\\\"", "\"");
@@ -187,7 +198,6 @@ static class LoadDataUtil
         }
     }
 
-
     public static bool IsIgnoreTag(string tagName)
     {
         return tagName == "##";
@@ -199,10 +209,11 @@ static class LoadDataUtil
         {
             return null;
         }
-        var tags = new List<string>(rawTagStr.Split(',').Select(t => t.Trim().ToLower()).Where(t => !string.IsNullOrEmpty(t)));
+        var tags = new List<string>(
+            rawTagStr.Split(',').Select(t => t.Trim().ToLower()).Where(t => !string.IsNullOrEmpty(t))
+        );
         return tags.Count > 0 ? tags : null;
     }
-
 
     private const string TAG_UNCHECKED = "unchecked";
 
@@ -261,7 +272,10 @@ static class LoadDataUtil
         {
             throw new LubanException("error.data.polymorphic_type_empty", bean.Namespace);
         }
-        DefBean defType = bean.GetHierarchyChildren().Cast<DefBean>().Where(c => c.Alias == subType || c.Name == subType || c.FullName == subType).FirstOrDefault();
+        DefBean defType = bean.GetHierarchyChildren()
+            .Cast<DefBean>()
+            .Where(c => c.Alias == subType || c.Name == subType || c.FullName == subType)
+            .FirstOrDefault();
         if (defType == null)
         {
             throw new LubanException("error.data.polymorphic_type_invalid", bean.Namespace, subType);
@@ -293,37 +307,43 @@ static class LoadDataUtil
         }
     }
 
-    public static bool TryParseExcelByteFromNumberOrConstAlias(string s, out byte value)
+    public static bool TryParseExcelByteFromNumberOrConstAlias(DefAssembly assembly, string s, out byte value)
     {
         s = s.Trim();
         if (byte.TryParse(s, out value))
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && byte.TryParse(constValue, out value))
+        if (
+            assembly != null
+            && assembly.TryGetConstAlias(s, out var constValue)
+            && byte.TryParse(constValue, out value)
+        )
         {
             return true;
         }
         return false;
     }
 
-    public static bool TryParseExcelShortFromNumberOrConstAlias(string s, out short value)
+    public static bool TryParseExcelShortFromNumberOrConstAlias(DefAssembly assembly, string s, out short value)
     {
         s = s.Trim();
         if (short.TryParse(s, out value))
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && short.TryParse(constValue, out value))
+        if (
+            assembly != null
+            && assembly.TryGetConstAlias(s, out var constValue)
+            && short.TryParse(constValue, out value)
+        )
         {
             return true;
         }
         return false;
     }
 
-    public static bool TryParseExcelIntFromNumberOrConstAlias(string s, out int value)
+    public static bool TryParseExcelIntFromNumberOrConstAlias(DefAssembly assembly, string s, out int value)
     {
         s = s.Trim();
         if (s.StartsWith("0x") || s.StartsWith("0X"))
@@ -334,53 +354,61 @@ static class LoadDataUtil
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && int.TryParse(constValue, out value))
+        if (assembly != null && assembly.TryGetConstAlias(s, out var constValue) && int.TryParse(constValue, out value))
         {
             return true;
         }
         return false;
     }
 
-    public static bool TryParseExcelLongFromNumberOrConstAlias(string s, out long value)
+    public static bool TryParseExcelLongFromNumberOrConstAlias(DefAssembly assembly, string s, out long value)
     {
         s = s.Trim();
         if (long.TryParse(s, out value))
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && long.TryParse(constValue, out value))
+        if (
+            assembly != null
+            && assembly.TryGetConstAlias(s, out var constValue)
+            && long.TryParse(constValue, out value)
+        )
         {
             return true;
         }
         return false;
     }
 
-    public static bool TryParseExcelFloatFromNumberOrConstAlias(string s, out float value)
+    public static bool TryParseExcelFloatFromNumberOrConstAlias(DefAssembly assembly, string s, out float value)
     {
         s = s.Trim();
         if (float.TryParse(s, out value))
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && float.TryParse(constValue, out value))
+        if (
+            assembly != null
+            && assembly.TryGetConstAlias(s, out var constValue)
+            && float.TryParse(constValue, out value)
+        )
         {
             return true;
         }
         return false;
     }
 
-    public static bool TryParseExcelDoubleFromNumberOrConstAlias(string s, out double value)
+    public static bool TryParseExcelDoubleFromNumberOrConstAlias(DefAssembly assembly, string s, out double value)
     {
         s = s.Trim();
         if (double.TryParse(s, out value))
         {
             return true;
         }
-        DefAssembly assembly = GenerationContext.Current.Assembly;
-        if (assembly.TryGetConstAlias(s, out var constValue) && double.TryParse(constValue, out value))
+        if (
+            assembly != null
+            && assembly.TryGetConstAlias(s, out var constValue)
+            && double.TryParse(constValue, out value)
+        )
         {
             return true;
         }

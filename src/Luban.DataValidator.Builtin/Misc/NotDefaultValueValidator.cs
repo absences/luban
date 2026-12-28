@@ -32,17 +32,13 @@ public class NotDefaultValueValidator : DataValidatorBase
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
-    public override void Compile(DefField field, TType type)
-    {
-
-    }
+    public override void Compile(DefField field, TType type) { }
 
     public override void Validate(DataValidatorContext ctx, TType type, DType data)
     {
         if (data.Apply(IsDefaultValueVisitor.Ins))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.not_default", DataValidatorContext.CurrentRecordPath, data, Source));
-            GenerationContext.Current.LogValidatorFail(this);
+            Fail(ctx, data, "error.validator.not_default", new { notDefault = true }, ctx.RecordPath, data, ctx.Source);
         }
     }
 }

@@ -18,12 +18,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Xml;
 using Luban.DataLoader;
 using Luban.Datas;
 using Luban.DataVisitors;
 using Luban.Defs;
 using Luban.Utils;
-using System.Xml;
 
 namespace Luban.DataExporter.Builtin.Xml;
 
@@ -78,7 +78,7 @@ public class XmlDataVisitor : IDataActionVisitor<XmlWriter>
 
     public void Accept(DDateTime type, XmlWriter w)
     {
-        w.WriteValue(type.UnixTimeOfCurrentContext());
+        w.WriteValue(type.UnixTime);
     }
 
     public void Accept(DBean type, XmlWriter w)

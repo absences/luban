@@ -18,6 +18,7 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Text;
 using CommandLine;
 using Luban.DataLoader;
 using Luban.Diagnostics;
@@ -26,23 +27,20 @@ using Luban.Schema;
 using Luban.Tmpl;
 using Luban.Utils;
 using NLog;
-using System.Text;
 
 namespace Luban;
 
 internal static class Program
 {
-
     private class CommandOptions
     {
-
         [Option('s', "schemaCollector", Required = false, HelpText = "schema collector name")]
-        public string SchemaCollector { get; set; } = "default";
+        public string SchemaCollector { get; set; }
 
         [Option("conf", Required = true, HelpText = "luban conf file")]
         public string ConfigFile { get; set; }
 
-        [Option('t', "target", Required = true, HelpText = "target name")]
+        [Option('t', "target", Required = false, HelpText = "target name (or use profile)")]
         public string Target { get; set; }
 
         [Option('c', "codeTarget", Required = false, HelpText = "code target name")]
@@ -52,9 +50,20 @@ internal static class Program
         public IEnumerable<string> DataTargets { get; set; }
 
         [Option('p', "pipeline", Required = false, HelpText = "pipeline name")]
-        public string Pipeline { get; set; } = "default";
+        public string Pipeline { get; set; }
 
-        [Option('f', "forceLoadTableDatas", Required = false, HelpText = "force load table datas when not any dataTarget")]
+        [Option("profile", HelpText = "Named execution profile from luban.conf")]
+        public string Profile { get; set; }
+
+        [Option("optionsJson", HelpText = "Structured RunProfile overrides")]
+        public string OptionsJson { get; set; }
+
+        [Option(
+            'f',
+            "forceLoadTableDatas",
+            Required = false,
+            HelpText = "force load table datas when not any dataTarget"
+        )]
         public bool ForceLoadTableDatas { get; set; }
 
         [Option('i', "includeTag", Required = false, HelpText = "include tag")]
@@ -78,11 +87,30 @@ internal static class Program
         [Option("strict", Required = false, HelpText = "treat validation failure as error")]
         public bool Strict { get; set; }
 
-        [Option("locale", Required = false, HelpText = "locale for error/warning messages (en, zh). default: system UI language")]
+        [Option(
+            "locale",
+            Required = false,
+            HelpText = "locale for error/warning messages (en, zh). default: system UI language"
+        )]
         public string Locale { get; set; }
 
-        [Option("errorFormat", Required = false, Default = "text", HelpText = "error output format: text|json (json is for AI/CI tooling)")]
+        [Option(
+            "errorFormat",
+            Required = false,
+            Default = "text",
+            HelpText = "error output format: text|json (json is for AI/CI tooling)"
+        )]
         public string ErrorFormat { get; set; } = "text";
+
+        [Option(
+            "requireChecks",
+            Required = false,
+            HelpText = "Comma-separated checks which must pass (e.g. type,ref,path,text)"
+        )]
+        public string RequiredChecks { get; set; }
+
+        [Option("maxDiagnostics", Required = false, HelpText = "Maximum structured diagnostic items (default 1000)")]
+        public int? MaxDiagnostics { get; set; }
 
         [Option('x', "xargs", Required = false, HelpText = "args like -x a=1 -x b=2")]
         public IEnumerable<string> Xargs { get; set; }
@@ -97,47 +125,44 @@ internal static class Program
         public bool Verbose { get; set; }
     }
 
-    private static ILogger s_logger;
+    private static readonly ILogger s_logger = LogManager.GetCurrentClassLogger();
 
     private static void Main(string[] args)
     {
         CommandOptions opts = ParseArgs(args);
         SetupApp(opts);
+        var messages = new MessageCatalog(opts.Locale);
 
         if (opts.WatchDirs != null && opts.WatchDirs.Any())
         {
-            RunLoop(opts, opts.WatchDirs);
+            RunLoop(opts, messages);
         }
         else
         {
-            RunOnce(opts);
+            RunGeneration(opts, messages, true);
         }
     }
 
-    private static void RunOnce(CommandOptions opts)
+    private static void RunLoop(CommandOptions opts, MessageCatalog messages)
     {
-        RunGeneration(opts, true);
-    }
-
-    private static volatile bool s_anyChange = false;
-
-    private static void RunLoop(CommandOptions opts, IEnumerable<string> watchDirs)
-    {
-        var watcher = new DirectoryWatcher(opts.WatchDirs.ToArray(), () => s_anyChange = true);
-        s_anyChange = true;
+        int pending = 1;
+        using var watcher = new DirectoryWatcher(
+            opts.WatchDirs.ToArray(),
+            () => Interlocked.Exchange(ref pending, 1),
+            messages
+        );
         while (true)
         {
-            if (s_anyChange)
+            if (Interlocked.Exchange(ref pending, 0) != 0)
             {
-                s_anyChange = false;
-                RunGeneration(opts, false);
+                RunGeneration(opts, messages, false);
             }
             Thread.Sleep(1000);
         }
     }
 
-    private static bool UseJsonErrors(CommandOptions opts)
-        => string.Equals(opts.ErrorFormat, "json", StringComparison.OrdinalIgnoreCase);
+    private static bool UseJsonErrors(CommandOptions opts) =>
+        string.Equals(opts.ErrorFormat, "json", StringComparison.OrdinalIgnoreCase);
 
     private static void EmitErrorReport(DiagnosticReport report, CommandOptions opts)
     {
@@ -164,38 +189,67 @@ internal static class Program
         }
     }
 
-    private static void RunGeneration(CommandOptions opts, bool exitOnError)
+    private static void RunGeneration(CommandOptions opts, MessageCatalog messages, bool exitOnError)
     {
+        ValidationSession validation = null;
         try
         {
             IConfigLoader rootLoader = new GlobalConfigLoader();
             var config = rootLoader.Load(opts.ConfigFile);
+            var settings = RunProfileResolver.Overlay(
+                RunProfileResolver.Resolve(config, opts.Profile),
+                RunProfileResolver.FromJson(opts.OptionsJson)
+            );
+            var xargs = RunProfileResolver.Xargs(config, settings);
+            foreach (var pair in ParseXargs0(opts.Xargs))
+            {
+                xargs[pair.Key] = pair.Value;
+            }
 
-            using var scope = PipelineScope.Create(ParseXargs(config.Xargs, opts.Xargs));
-            using (scope.Enter())
+            if (opts.RequiredChecks != null)
+            {
+                xargs["validation.requiredChecks"] = opts.RequiredChecks;
+            }
+
+            if (opts.MaxDiagnostics.HasValue)
+            {
+                xargs["validation.maxDiagnostics"] = opts.MaxDiagnostics.Value.ToString();
+            }
+
+            var scope = RunSession.Create(xargs, messages: messages);
             {
                 scope.Config = config;
-                AddCustomTemplateDirs(opts.CustomTemplateDirs);
+                AddCustomTemplateDirs(scope.Templates, opts.CustomTemplateDirs);
 
-                var pipeline = scope.Pipelines.CreatePipeline(opts.Pipeline);
+                var pipeline = scope.Pipelines.CreatePipeline(opts.Pipeline ?? settings.Pipeline ?? "default", scope);
                 scope.Pipeline = pipeline;
-                pipeline.Run(CreatePipelineArgs(opts, config));
-                if (exitOnError && opts.Strict && scope.GenerationContext.AnyValidatorFail)
+                validation = scope.Validation;
+                var pipelineArgs = CreatePipelineArgs(opts, config, settings);
+                if (string.IsNullOrWhiteSpace(pipelineArgs.Target))
                 {
-                    var report = DiagnosticReport.ValidationFailed();
-                    if (UseJsonErrors(opts))
-                    {
-                        EmitErrorReport(report, opts);
-                    }
-                    else
-                    {
-                        s_logger.Error(MessageCatalog.Format("error.cli.validation_fail"));
-                    }
-                    Environment.Exit(1);
+                    throw Luban.Inspection.DataInspection.Usage(
+                        "A target is required through --target, options or profile"
+                    );
                 }
-                if (UseJsonErrors(opts) && exitOnError)
+
+                validation.Start(pipelineArgs);
+                pipeline.Run(pipelineArgs);
+                var report = validation.Report();
+                bool failed =
+                    (opts.Strict && scope.GenerationContext.AnyValidatorFail) || validation.RequirementsFailed;
+                report.ExitCode = failed ? 1 : 0;
+                if (UseJsonErrors(opts))
                 {
-                    Console.Error.WriteLine(DiagnosticReport.Success().ToJson());
+                    EmitErrorReport(report, opts);
+                }
+                else if (validation.HasFailures)
+                {
+                    EmitErrorReport(report, opts);
+                }
+
+                if (exitOnError && failed)
+                {
+                    Environment.Exit(1);
                 }
                 s_logger.Info("bye~");
             }
@@ -204,12 +258,15 @@ internal static class Program
         {
             if (UseJsonErrors(opts))
             {
-                EmitErrorReport(DiagnosticReport.FromException(e), opts);
+                EmitErrorReport(
+                    validation?.Report(e, 1) ?? DiagnosticReport.FromException(e, messages: messages),
+                    opts
+                );
             }
             else
             {
-                PrettyPrintException(e);
-                s_logger.Error(MessageCatalog.Format("error.cli.run_failed"));
+                PrettyPrintException(e, messages);
+                s_logger.Error(messages.Format("error.cli.run_failed"));
             }
             if (exitOnError)
             {
@@ -218,36 +275,39 @@ internal static class Program
         }
     }
 
-    private static void PrettyPrintException(Exception e)
+    private static void PrettyPrintException(Exception e, MessageCatalog messages)
+    {
+        if (TryExtractDataCreateException(e, out var dce))
         {
-            if (TryExtractDataCreateException(e, out var dce))
-            {
-                s_logger.Error("=======================================================================");
-                s_logger.Error(MessageCatalog.Format("error.data.parse_failed"));
-                s_logger.Error(MessageCatalog.Format("error.data.parse_file", dce.OriginDataLocation));
-                s_logger.Error(MessageCatalog.Format("error.data.parse_location", dce.DataLocationInFile));
-                s_logger.Error(MessageCatalog.Format("error.data.parse_err", dce.OriginErrorMsg));
-                s_logger.Error(MessageCatalog.Format("error.data.parse_field", dce.VariableFullPathStr));
-                s_logger.Error("=======================================================================");
-                return;
-            }
-            do
-            {
-                s_logger.Error("===> {}", e.Message);
-                if (e is LubanException { SchemaOrigin: not null } le)
-                {
-                    if (!string.IsNullOrEmpty(le.SchemaOrigin.File))
-                    {
-                        s_logger.Error("  file: {}", le.SchemaOrigin.File);
-                    }
-                    if (!string.IsNullOrEmpty(le.SchemaOrigin.Sheet))
-                    {
-                        s_logger.Error("  sheet: {}", le.SchemaOrigin.Sheet);
-                    }
-                }
-                e = e.InnerException;
-            } while (e != null);
+            s_logger.Error("=======================================================================");
+            s_logger.Error(messages.Format("error.data.parse_failed"));
+            s_logger.Error(messages.Format("error.data.parse_file", dce.OriginDataLocation));
+            s_logger.Error(messages.Format("error.data.parse_location", dce.DataLocationInFile));
+            s_logger.Error(messages.Format("error.data.parse_err", dce.OriginErrorMsg));
+            s_logger.Error(messages.Format("error.data.parse_field", dce.VariableFullPathStr));
+            s_logger.Error("=======================================================================");
+            return;
         }
+        do
+        {
+            s_logger.Error(
+                "===> {}",
+                e is LubanException error ? messages.Format(error.MessageKey, error.Args) : e.Message
+            );
+            if (e is LubanException { SchemaOrigin: not null } le)
+            {
+                if (!string.IsNullOrEmpty(le.SchemaOrigin.File))
+                {
+                    s_logger.Error("  file: {}", le.SchemaOrigin.File);
+                }
+                if (!string.IsNullOrEmpty(le.SchemaOrigin.Sheet))
+                {
+                    s_logger.Error("  sheet: {}", le.SchemaOrigin.Sheet);
+                }
+            }
+            e = e.InnerException;
+        } while (e != null);
+    }
 
     private static bool TryExtractDataCreateException(Exception e, out DataCreateException extract)
     {
@@ -279,11 +339,11 @@ internal static class Program
         return false;
     }
 
-    private static void AddCustomTemplateDirs(IEnumerable<string> dirs)
+    private static void AddCustomTemplateDirs(TemplateManager templates, IEnumerable<string> dirs)
     {
         foreach (var dir in dirs)
         {
-            TemplateManager.Ins.AddTemplateSearchPath(dir, true, true);
+            templates.AddTemplateSearchPath(dir, true, true);
         }
     }
 
@@ -304,7 +364,6 @@ internal static class Program
         }
         return ((Parsed<CommandOptions>)result).Value;
     }
-
 
     private static Dictionary<string, string> ParseXargs0(IEnumerable<string> xargs)
     {
@@ -363,21 +422,30 @@ internal static class Program
         return result;
     }
 
-    private static PipelineArguments CreatePipelineArgs(CommandOptions opts, LubanConfig config)
+    private static PipelineArguments CreatePipelineArgs(CommandOptions opts, LubanConfig config, RunProfile settings)
     {
+        List<string> Select(IEnumerable<string> cli, List<string> defaults) =>
+            cli?.Any() == true ? cli.ToList() : defaults ?? new();
+        var variants = settings.Variants == null ? new Dictionary<string, string>() : new(settings.Variants);
+        foreach (var pair in ParseVariants(opts.Variants))
+        {
+            variants[pair.Key] = pair.Value;
+        }
+
         return new PipelineArguments()
         {
-            Target = opts.Target,
+            Profile = opts.Profile,
+            Target = opts.Target ?? settings.Target,
             ForceLoadTableDatas = opts.ForceLoadTableDatas,
-            SchemaCollector = opts.SchemaCollector,
+            SchemaCollector = opts.SchemaCollector ?? settings.SchemaCollector ?? "default",
             Config = config,
-            OutputTables = opts.OutputTables?.ToList() ?? new List<string>(),
-            CodeTargets = opts.CodeTargets?.ToList() ?? new List<string>(),
-            DataTargets = opts.DataTargets?.ToList() ?? new List<string>(),
-            IncludeTags = opts.IncludeTags?.ToList() ?? new List<string>(),
-            ExcludeTags = opts.ExcludeTags?.ToList() ?? new List<string>(),
-            Variants = ParseVariants(opts.Variants),
-            TimeZone = opts.TimeZone,
+            OutputTables = Select(opts.OutputTables, settings.OutputTables),
+            CodeTargets = Select(opts.CodeTargets, settings.CodeTargets),
+            DataTargets = Select(opts.DataTargets, settings.DataTargets),
+            IncludeTags = Select(opts.IncludeTags, settings.IncludeTags),
+            ExcludeTags = Select(opts.ExcludeTags, settings.ExcludeTags),
+            Variants = variants,
+            TimeZone = opts.TimeZone ?? settings.TimeZone,
         };
     }
 
@@ -392,8 +460,6 @@ internal static class Program
         ThreadPool.SetMaxThreads(Math.Max(16, processorCount * 2), 2);
 
         NLog.LogManager.Setup().LoadConfigurationFromFile(opts.LogConfig);
-        s_logger = LogManager.GetCurrentClassLogger();
-        MessageCatalog.Init(opts.Locale);
         PrintCopyRight();
     }
 

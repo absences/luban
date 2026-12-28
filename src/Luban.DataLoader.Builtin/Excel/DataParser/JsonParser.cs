@@ -18,12 +18,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.DataLoader.Builtin.DataVisitors;
-using Luban.Diagnostics;
-using Luban.Datas;
-using Luban.Types;
 using System.Text;
 using System.Text.Json;
+using Luban.DataLoader.Builtin.DataVisitors;
+using Luban.Datas;
+using Luban.Diagnostics;
+using Luban.Types;
 
 namespace Luban.DataLoader.Builtin.Excel.DataParser;
 
@@ -31,11 +31,12 @@ public class JsonParser : TextParserBase<JsonElement>
 {
     protected override JsonElement CreateRawData(string dataStr)
     {
-        return JsonDocument.Parse(new MemoryStream(Encoding.UTF8.GetBytes(dataStr)), new JsonDocumentOptions()
-        {
-            AllowTrailingCommas = true,
-            CommentHandling = JsonCommentHandling.Skip,
-        }).RootElement;
+        return JsonDocument
+            .Parse(
+                new MemoryStream(Encoding.UTF8.GetBytes(dataStr)),
+                new JsonDocumentOptions() { AllowTrailingCommas = true, CommentHandling = JsonCommentHandling.Skip }
+            )
+            .RootElement;
     }
 
     protected override DBean ParseBean(TBean type, JsonElement rawData, TitleRow title)
@@ -45,12 +46,12 @@ public class JsonParser : TextParserBase<JsonElement>
 
     protected override DType ParseCollection(TType collectionType, JsonElement rawData, TitleRow title)
     {
-        return collectionType.Apply(JsonDataCreator.Ins, rawData, GenerationContext.Current.Assembly);
+        return collectionType.Apply(JsonDataCreator.Ins, rawData, collectionType.Assembly);
     }
 
     protected override DMap ParseMap(TMap type, JsonElement rawData, TitleRow title)
     {
-        return (DMap)type.Apply(JsonDataCreator.Ins, rawData, GenerationContext.Current.Assembly);
+        return (DMap)type.Apply(JsonDataCreator.Ins, rawData, type.Assembly);
     }
 
     protected override KeyValuePair<DType, DType> ParseMapEntry(TMap type, JsonElement rawData, TitleRow title)
@@ -63,8 +64,8 @@ public class JsonParser : TextParserBase<JsonElement>
         {
             throw new LubanException("error.data.json_map_entry_kv");
         }
-        DType key = type.KeyType.Apply(JsonDataCreator.Ins, rawData[0], GenerationContext.Current.Assembly);
-        DType value = type.ValueType.Apply(JsonDataCreator.Ins, rawData[1], GenerationContext.Current.Assembly);
+        DType key = type.KeyType.Apply(JsonDataCreator.Ins, rawData[0], type.Assembly);
+        DType value = type.ValueType.Apply(JsonDataCreator.Ins, rawData[1], type.Assembly);
         return new KeyValuePair<DType, DType>(key, value);
     }
 }

@@ -76,7 +76,6 @@ public class DefField
 
     public RawField RawField { get; }
 
-
     public DefField(DefBean host, RawField f, int idOffset)
     {
         HostType = host;
@@ -105,14 +104,29 @@ public class DefField
             {
                 if (!Variants.Contains(variantName))
                 {
-                    throw new LubanException(HostType.Source, "error.def.field.variant_not_in_list", HostType.FullName, Name, variantKey, variantName, string.Join(",", Variants));
+                    throw new LubanException(
+                        HostType.Source,
+                        "error.def.field.variant_not_in_list",
+                        HostType.FullName,
+                        Name,
+                        variantKey,
+                        variantName,
+                        string.Join(",", Variants)
+                    );
                 }
                 CurrentVariantNameWithoutFieldName = variantName;
                 CurrentVariantNameWithFieldName = $"{Name}@{variantName}";
             }
             else
             {
-                s_logger.Warn(MessageCatalog.Format("warn.def.field.variant_not_set", HostType.FullName, Name, variantKey));
+                s_logger.Warn(
+                    Assembly.Validators.Messages.Format(
+                        "warn.def.field.variant_not_set",
+                        HostType.FullName,
+                        Name,
+                        variantKey
+                    )
+                );
             }
         }
         try
@@ -149,16 +163,17 @@ public class DefField
             }
         }
 
-        ValidatorManager.Ins.InitValidatorsRecursive(CType);
+        Assembly.Validators.InitValidatorsRecursive(CType);
     }
 
     public void PostCompile()
     {
         CType.PostCompile(this);
-        ValidatorManager.Ins.CompileValidatorsRecursive(CType, this);
+        Assembly.Validators.CompileValidatorsRecursive(CType, this);
     }
 
-    public static void CompileFields<T>(DefTypeBase hostType, List<T> fields) where T : DefField
+    public static void CompileFields<T>(DefTypeBase hostType, List<T> fields)
+        where T : DefField
     {
         var names = new HashSet<string>();
         int nextAutoId = 1;
@@ -175,7 +190,12 @@ public class DefField
             }
             if (TypeUtil.ToCsStyleName(name) == hostType.Name)
             {
-                throw new LubanException(hostType.Source, "error.def.field.csharp_name_conflict", hostType.FullName, name);
+                throw new LubanException(
+                    hostType.Source,
+                    "error.def.field.csharp_name_conflict",
+                    hostType.FullName,
+                    name
+                );
             }
             f.AutoId = nextAutoId++;
         }
@@ -187,11 +207,24 @@ public class DefField
             {
                 if (!aliasNames.TryAdd(f.Alias, f))
                 {
-                    throw new LubanException(hostType.Source, "error.def.field.alias_duplicate_field", hostType.FullName, f.Name, f.Alias, aliasNames[f.Alias].Name);
+                    throw new LubanException(
+                        hostType.Source,
+                        "error.def.field.alias_duplicate_field",
+                        hostType.FullName,
+                        f.Name,
+                        f.Alias,
+                        aliasNames[f.Alias].Name
+                    );
                 }
                 if (names.Contains(f.Alias))
                 {
-                    throw new LubanException(hostType.Source, "error.def.field.alias_duplicate_name", hostType.FullName, f.Name, f.Alias);
+                    throw new LubanException(
+                        hostType.Source,
+                        "error.def.field.alias_duplicate_name",
+                        hostType.FullName,
+                        f.Name,
+                        f.Alias
+                    );
                 }
             }
             f.Compile();

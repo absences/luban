@@ -73,7 +73,7 @@ public class ProtobufBinDataVisitor : IDataActionVisitor<CodedOutputStream>
 
     public void Accept(DDateTime type, CodedOutputStream x)
     {
-        x.WriteInt64(type.UnixTimeOfCurrentContext());
+        x.WriteInt64(type.UnixTime);
     }
 
     public void Accept(DString type, CodedOutputStream x)
@@ -242,7 +242,6 @@ public class ProtobufBinDataVisitor : IDataActionVisitor<CodedOutputStream>
             temp.Flush();
             ms.Position = 0;
             x.WriteBytes(ByteString.FromStream(ms));
-
         }
         FreeMemoryStream(ms);
     }

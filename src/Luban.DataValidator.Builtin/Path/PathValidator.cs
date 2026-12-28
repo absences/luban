@@ -38,14 +38,21 @@ public class PathValidator : DataValidatorBase
 
     private IPathPattern _pathPattern;
 
-    public PathValidator()
+    public PathValidator(EnvManager options, ValidationSession validation)
     {
-        if (!EnvManager.Current.TryGetOption(BuiltinOptionNames.PathValidatorFamily, BuiltinOptionNames.PathValidatorRootDir, false, out _rootDir))
+        if (
+            !options.TryGetOption(
+                BuiltinOptionNames.PathValidatorFamily,
+                BuiltinOptionNames.PathValidatorRootDir,
+                false,
+                out _rootDir
+            )
+        )
         {
             string key = $"{BuiltinOptionNames.PathValidatorFamily}.{BuiltinOptionNames.PathValidatorRootDir}";
-            if (GenerationContext.Current.GetOrAddUniqueObject(key, () => this) == this)
+            if (validation.FirstWarning(key))
             {
-                s_logger.Warn(MessageCatalog.Format("warn.validator.path.disabled", key));
+                s_logger.Warn(validation.Messages.Format("warn.validator.path.disabled", key));
             }
         }
     }
@@ -142,8 +149,15 @@ public class PathValidator : DataValidatorBase
 
         if (!_pathPattern.ExistPath(_rootDir, value))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.path.not_found", RecordPath, value, Source));
-            GenerationContext.Current.LogValidatorFail(this);
+            Fail(
+                ctx,
+                data,
+                "error.validator.path.not_found",
+                new { root = _rootDir, pattern = Args },
+                ctx.RecordPath,
+                value,
+                ctx.Source
+            );
         }
     }
 

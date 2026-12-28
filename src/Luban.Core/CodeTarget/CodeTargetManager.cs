@@ -25,15 +25,17 @@ namespace Luban.CodeTarget;
 
 public class CodeTargetManager
 {
-    public static CodeTargetManager Ins => PipelineScope.Current.CodeTargets;
+    private readonly CustomBehaviourManager _behaviours;
 
-    public void Init()
+    public CodeTargetManager(CustomBehaviourManager behaviours)
     {
-
+        _behaviours = behaviours;
     }
 
-    public ICodeTarget CreateCodeTarget(string name)
+    public ICodeTarget CreateCodeTarget(string name, CodeTargetContext context)
     {
-        return CustomBehaviourManager.Ins.CreateBehaviour<ICodeTarget, CodeTargetAttribute>(name);
+        var target = _behaviours.CreateBehaviour<ICodeTarget, CodeTargetAttribute>(name, context);
+        target.Initialize(context);
+        return target;
     }
 }

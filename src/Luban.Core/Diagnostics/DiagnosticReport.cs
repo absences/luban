@@ -18,9 +18,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.DataLoader;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using Luban.DataLoader;
 
 namespace Luban.Diagnostics;
 
@@ -47,23 +47,17 @@ public sealed class DiagnosticReport
 
     public List<DiagnosticItem> Errors { get; set; } = new();
 
+    public ValidationReport Validation { get; set; }
+
     public string ToJson() => JsonSerializer.Serialize(this, s_options);
 
-    public static DiagnosticReport FromException(Exception e, int exitCode = 1)
+    public static DiagnosticReport FromException(Exception e, int exitCode = 1, MessageCatalog messages = null)
     {
-        var report = new DiagnosticReport
-        {
-            Ok = false,
-            ExitCode = exitCode,
-        };
-        Collect(e, report.Errors);
+        var report = new DiagnosticReport { Ok = false, ExitCode = exitCode };
+        Collect(e, report.Errors, messages ?? MessageCatalog.English);
         if (report.Errors.Count == 0)
         {
-            report.Errors.Add(new DiagnosticItem
-            {
-                Category = "unknown",
-                Message = e.Message,
-            });
+            report.Errors.Add(new DiagnosticItem { Category = "unknown", Message = e.Message });
         }
         return report;
     }
@@ -82,104 +76,86 @@ public sealed class DiagnosticReport
                 {
                     Category = "validation",
                     Code = "error.cli.validation_fail",
-                    Message = message ?? MessageCatalog.Format("error.cli.validation_fail"),
+                    Message = message ?? MessageCatalog.English.Format("error.cli.validation_fail"),
                 },
             },
         };
     }
 
-    private static void Collect(Exception e, List<DiagnosticItem> items)
+    private static void Collect(Exception e, List<DiagnosticItem> items, MessageCatalog messages)
     {
         if (e == null)
         {
             return;
         }
 
-        if (TryExtractDataCreateException(e, out var dce))
+        if (e is AggregateException aggregate)
         {
-            items.Add(new DiagnosticItem
+            foreach (var inner in aggregate.Flatten().InnerExceptions)
             {
-                Category = "data",
-                Code = "error.data.parse_failed",
-                Message = dce.OriginErrorMsg,
-                File = dce.OriginDataLocation,
-                Location = dce.DataLocationInFile,
-                FieldPath = dce.VariableFullPathStr,
-            });
+                Collect(inner, items, messages);
+            }
+
+            return;
+        }
+
+        if (e is DataCreateException dce)
+        {
+            items.Add(
+                new DiagnosticItem
+                {
+                    Category = "data",
+                    Rule = "type",
+                    Code = "error.data.parse_failed",
+                    Message = dce.OriginErrorMsg,
+                    File = dce.OriginDataLocation,
+                    Location = dce.DataLocationInFile,
+                    FieldPath = dce.VariableFullPathStr,
+                    Source = new DiagnosticSource { File = dce.OriginDataLocation, Path = dce.DataLocationInFile },
+                }
+            );
             return;
         }
 
         if (e is LubanException le)
         {
-            items.Add(new DiagnosticItem
+            if (le.Diagnostic != null)
             {
-                Category = GuessCategory(le.MessageKey),
-                Code = le.MessageKey,
-                Message = le.Message,
-                File = le.SchemaOrigin?.File,
-                Location = le.SchemaOrigin?.Sheet,
-                Args = le.Args is { Length: > 0 }
-                    ? le.Args.Select(a => a?.ToString()).ToList()
-                    : null,
-            });
-            if (e.InnerException != null && e.InnerException is not LubanException)
-            {
-                Collect(e.InnerException, items);
+                items.Add(le.Diagnostic);
+                return;
             }
-            return;
-        }
-
-        if (e is AggregateException ae)
-        {
-            foreach (var inner in ae.InnerExceptions)
+            items.Add(
+                new DiagnosticItem
+                {
+                    Category = GuessCategory(le.MessageKey),
+                    Rule =
+                        le.MessageKey?.StartsWith("error.l10n.", StringComparison.Ordinal) == true ? "text"
+                        : GuessCategory(le.MessageKey) == "schema" ? "schema"
+                        : null,
+                    Code = le.MessageKey,
+                    Message = messages.Format(le.MessageKey, le.Args),
+                    File = le.SchemaOrigin?.File,
+                    Location = le.SchemaOrigin?.Sheet,
+                    Args = le.Args is { Length: > 0 } ? le.Args.Select(a => a?.ToString()).ToList() : null,
+                }
+            );
+            if (e.InnerException != null)
             {
-                Collect(inner, items);
+                Collect(e.InnerException, items, messages);
             }
             return;
         }
 
         if (e.InnerException != null)
         {
-            Collect(e.InnerException, items);
+            Collect(e.InnerException, items, messages);
             if (items.Count > 0)
             {
                 return;
             }
         }
 
-        items.Add(new DiagnosticItem
-        {
-            Category = "runtime",
-            Message = e.Message,
-        });
-    }
-
-    private static bool TryExtractDataCreateException(Exception e, out DataCreateException extract)
-    {
-        if (e is DataCreateException dce)
-        {
-            extract = dce;
-            return true;
-        }
-
-        if (e is AggregateException ae)
-        {
-            foreach (var innerException in ae.InnerExceptions)
-            {
-                if (TryExtractDataCreateException(innerException, out extract))
-                {
-                    return true;
-                }
-            }
-        }
-
-        if (e.InnerException != null)
-        {
-            return TryExtractDataCreateException(e.InnerException, out extract);
-        }
-
-        extract = null;
-        return false;
+        items.Add(new DiagnosticItem { Category = "runtime", Message = e.Message });
     }
 
     private static string GuessCategory(string messageKey)
@@ -192,8 +168,10 @@ public sealed class DiagnosticReport
         {
             return "data";
         }
-        if (messageKey.StartsWith("error.def.", StringComparison.Ordinal) ||
-            messageKey.StartsWith("error.schema.", StringComparison.Ordinal))
+        if (
+            messageKey.StartsWith("error.def.", StringComparison.Ordinal)
+            || messageKey.StartsWith("error.schema.", StringComparison.Ordinal)
+        )
         {
             return "schema";
         }
@@ -205,6 +183,11 @@ public sealed class DiagnosticReport
         {
             return "cli";
         }
+        if (messageKey.StartsWith("error.l10n.", StringComparison.Ordinal))
+        {
+            return "validation";
+        }
+
         if (messageKey.Contains("valid", StringComparison.OrdinalIgnoreCase))
         {
             return "validation";
@@ -215,6 +198,25 @@ public sealed class DiagnosticReport
 
 public sealed class DiagnosticItem
 {
+    internal DiagnosticItem Snapshot()
+    {
+        var copy = (DiagnosticItem)MemberwiseClone();
+        copy.Args = Args?.ToList();
+        copy.Source = Source?.Snapshot();
+        copy.RelatedLocations = RelatedLocations?.Select(location => location?.Snapshot()).ToList();
+        return copy;
+    }
+
+    public string Severity { get; set; } = "error";
+    public string Rule { get; set; }
+    public string Table { get; set; }
+    public object RecordKey { get; set; }
+    public int? RecordIndex { get; set; }
+    public object ActualValue { get; set; }
+    public object Expected { get; set; }
+    public DiagnosticSource Source { get; set; }
+    public List<DiagnosticSource> RelatedLocations { get; set; }
+
     /// <summary>schema | data | validation | codegen | cli | runtime | other | unknown</summary>
     public string Category { get; set; }
 

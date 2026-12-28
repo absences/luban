@@ -18,13 +18,25 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
+using System.Globalization;
 using System.Text;
+using Luban.Diagnostics;
 
 namespace Luban.Utils;
 
 public static class StringUtil
 {
+    public static void ValidateSchemaIdentifier(string name, string location)
+    {
+        foreach (Rune rune in name.EnumerateRunes())
+        {
+            if (Rune.GetUnicodeCategory(rune) == UnicodeCategory.Format)
+            {
+                throw new LubanException("error.schema.identifier_format_character", location, $"U+{rune.Value:X4}");
+            }
+        }
+    }
+
     public static string CollectionToString<T>(IEnumerable<T> collection)
     {
         return string.Join(",", collection);

@@ -24,8 +24,6 @@ namespace Luban.Types;
 
 public class TFloat : TType
 {
-    public static TFloat Ins { get; } = new(false, null);
-
     public static TFloat Create(bool isNullable, Dictionary<string, string> tags)
     {
         return new TFloat(isNullable, tags);
@@ -33,9 +31,8 @@ public class TFloat : TType
 
     public override string TypeName => "float";
 
-    private TFloat(bool isNullable, Dictionary<string, string> tags) : base(isNullable, tags)
-    {
-    }
+    private TFloat(bool isNullable, Dictionary<string, string> tags)
+        : base(isNullable, tags) { }
 
     public override bool TryParseFrom(string s)
     {

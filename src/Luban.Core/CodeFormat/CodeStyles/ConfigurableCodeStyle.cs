@@ -29,15 +29,22 @@ public class ConfigurableCodeStyle : CodeStyleBase
     private readonly INamingConventionFormatter _fieldFormatter;
     private readonly INamingConventionFormatter _enumItemFormatter;
 
-    public ConfigurableCodeStyle(string namespaceFormatterName, string typeFormatterName, string methodFormatterName,
-        string propertyFormatterName, string fieldFormatterName, string enumItemFormatterName)
+    public ConfigurableCodeStyle(
+        CodeFormatManager formats,
+        string namespaceFormatterName,
+        string typeFormatterName,
+        string methodFormatterName,
+        string propertyFormatterName,
+        string fieldFormatterName,
+        string enumItemFormatterName
+    )
     {
-        _namespaceFormatter = CodeFormatManager.Ins.CreateFormatter(namespaceFormatterName);
-        _typeFormatter = CodeFormatManager.Ins.CreateFormatter(typeFormatterName);
-        _methodFormatter = CodeFormatManager.Ins.CreateFormatter(methodFormatterName);
-        _propertyFormatter = CodeFormatManager.Ins.CreateFormatter(propertyFormatterName);
-        _fieldFormatter = CodeFormatManager.Ins.CreateFormatter(fieldFormatterName);
-        _enumItemFormatter = CodeFormatManager.Ins.CreateFormatter(enumItemFormatterName);
+        _namespaceFormatter = formats.CreateFormatter(namespaceFormatterName);
+        _typeFormatter = formats.CreateFormatter(typeFormatterName);
+        _methodFormatter = formats.CreateFormatter(methodFormatterName);
+        _propertyFormatter = formats.CreateFormatter(propertyFormatterName);
+        _fieldFormatter = formats.CreateFormatter(fieldFormatterName);
+        _enumItemFormatter = formats.CreateFormatter(enumItemFormatterName);
     }
 
     public override string FormatNamespace(string ns)

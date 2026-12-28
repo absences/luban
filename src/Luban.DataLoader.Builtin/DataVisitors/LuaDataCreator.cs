@@ -18,9 +18,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
 using Luban.Datas;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.Types;
 using Luban.TypeVisitors;
 using Luban.Utils;
@@ -246,6 +246,6 @@ class LuaDataCreator : ITypeFuncVisitor<object, DefAssembly, DType>
 
     public DType Accept(TDateTime type, object x, DefAssembly ass)
     {
-        return DataUtil.CreateDateTime(x.ToString());
+        return DataUtil.CreateDateTime(x.ToString(), type.TimeZone);
     }
 }

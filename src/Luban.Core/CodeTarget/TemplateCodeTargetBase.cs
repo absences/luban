@@ -18,8 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.TemplateExtensions;
 using Luban.Tmpl;
 using Luban.Utils;
@@ -36,12 +36,8 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
 
     protected TemplateContext CreateTemplateContext(Template template)
     {
-        var ctx = new TemplateContext()
-        {
-            LoopLimit = 0,
-            NewLine = "\n",
-        };
-        ctx.PushGlobal(new ContextTemplateExtension());
+        var ctx = new TemplateContext() { LoopLimit = 0, NewLine = "\n" };
+        ctx.PushGlobal(new ContextTemplateExtension(Context.Options));
         ctx.PushGlobal(new TypeTemplateExtension());
         OnCreateTemplateContext(ctx);
         return ctx;
@@ -51,12 +47,15 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
 
     protected virtual Scriban.Template GetTemplate(string name)
     {
-        if (TemplateManager.Ins.TryGetTemplate($"{TemplateDir}/{name}", out var template))
+        if (Context.Templates.TryGetTemplate($"{TemplateDir}/{name}", out var template))
         {
             return template;
         }
 
-        if (!string.IsNullOrWhiteSpace(CommonTemplateSearchPath) && TemplateManager.Ins.TryGetTemplate($"{CommonTemplateSearchPath}/{name}", out template))
+        if (
+            !string.IsNullOrWhiteSpace(CommonTemplateSearchPath)
+            && Context.Templates.TryGetTemplate($"{CommonTemplateSearchPath}/{name}", out template)
+        )
         {
             return template;
         }
@@ -69,11 +68,11 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
         var tplCtx = CreateTemplateContext(template);
         var extraEnvs = new ScriptObject
         {
-            { "__ctx", ctx},
+            { "__ctx", ctx },
             { "__name", ctx.Target.Manager },
             { "__namespace", ctx.Target.TopModule },
             { "__tables", tables },
-            { "__code_style", CodeStyle},
+            { "__code_style", CodeStyle },
         };
         tplCtx.PushGlobal(extraEnvs);
         writer.Write(template.Render(tplCtx));
@@ -85,7 +84,7 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
         var tplCtx = CreateTemplateContext(template);
         var extraEnvs = new ScriptObject
         {
-            { "__ctx", ctx},
+            { "__ctx", ctx },
             { "__top_module", ctx.Target.TopModule },
             { "__manager_name", ctx.Target.Manager },
             { "__manager_name_with_top_module", TypeUtil.MakeFullName(ctx.TopModule, ctx.Target.Manager) },
@@ -95,9 +94,9 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
             { "__full_name_with_top_module", table.FullNameWithTopModule },
             { "__table", table },
             { "__this", table },
-            { "__key_type", table.KeyTType},
-            { "__value_type", table.ValueTType},
-            { "__code_style", CodeStyle},
+            { "__key_type", table.KeyTType },
+            { "__value_type", table.ValueTType },
+            { "__code_style", CodeStyle },
         };
         tplCtx.PushGlobal(extraEnvs);
         writer.Write(template.Render(tplCtx));
@@ -109,7 +108,7 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
         var tplCtx = CreateTemplateContext(template);
         var extraEnvs = new ScriptObject
         {
-            { "__ctx", ctx},
+            { "__ctx", ctx },
             { "__top_module", ctx.Target.TopModule },
             { "__manager_name", ctx.Target.Manager },
             { "__manager_name_with_top_module", TypeUtil.MakeFullName(ctx.TopModule, ctx.Target.Manager) },
@@ -119,10 +118,10 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
             { "__full_name_with_top_module", bean.FullNameWithTopModule },
             { "__bean", bean },
             { "__this", bean },
-            {"__export_fields", bean.ExportFields},
-            {"__hierarchy_export_fields", bean.HierarchyExportFields},
-            {"__parent_def_type", bean.ParentDefType},
-            { "__code_style", CodeStyle},
+            { "__export_fields", bean.ExportFields },
+            { "__hierarchy_export_fields", bean.HierarchyExportFields },
+            { "__parent_def_type", bean.ParentDefType },
+            { "__code_style", CodeStyle },
         };
         tplCtx.PushGlobal(extraEnvs);
         writer.Write(template.Render(tplCtx));
@@ -134,7 +133,7 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
         var tplCtx = CreateTemplateContext(template);
         var extraEnvs = new ScriptObject
         {
-            { "__ctx", ctx},
+            { "__ctx", ctx },
             { "__name", @enum.Name },
             { "__namespace", @enum.Namespace },
             { "__top_module", ctx.Target.TopModule },
@@ -142,7 +141,7 @@ public abstract class TemplateCodeTargetBase : CodeTargetBase
             { "__full_name_with_top_module", @enum.FullNameWithTopModule },
             { "__enum", @enum },
             { "__this", @enum },
-            { "__code_style", CodeStyle},
+            { "__code_style", CodeStyle },
         };
         tplCtx.PushGlobal(extraEnvs);
         writer.Write(template.Render(tplCtx));

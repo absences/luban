@@ -32,13 +32,66 @@ public abstract class DartCodeTargetBase : TemplateCodeTargetBase
     private static readonly HashSet<string> s_preservedKeyWords = new()
     {
         // dart preserved key words
-        "if","else","for","while","do","switch","case","break","continue","return","var",
-        "final","const","typedef","operator","external","async","await","sync*","async*",
-        "class","extends","with","implements","abstract","base","interface","factory","get",
-        "set","static","covariant","late","required","assert","yield","deferred","library",
-        "part","import","export","as","on","dynamic","void","int","double",/*"num",*/"String",
-        "bool","List","Map","Set","Runes","Symbol","@deprecated","@override","@protected",
-        "@sealed","is","is!"
+        "if",
+        "else",
+        "for",
+        "while",
+        "do",
+        "switch",
+        "case",
+        "break",
+        "continue",
+        "return",
+        "var",
+        "final",
+        "const",
+        "typedef",
+        "operator",
+        "external",
+        "async",
+        "await",
+        "sync*",
+        "async*",
+        "class",
+        "extends",
+        "with",
+        "implements",
+        "abstract",
+        "base",
+        "interface",
+        "factory",
+        "get",
+        "set",
+        "static",
+        "covariant",
+        "late",
+        "required",
+        "assert",
+        "yield",
+        "deferred",
+        "library",
+        "part",
+        "import",
+        "export",
+        "as",
+        "on",
+        "dynamic",
+        "void",
+        "int",
+        "double", /*"num",*/
+        "String",
+        "bool",
+        "List",
+        "Map",
+        "Set",
+        "Runes",
+        "Symbol",
+        "@deprecated",
+        "@override",
+        "@protected",
+        "@sealed",
+        "is",
+        "is!",
     };
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_preservedKeyWords;
@@ -52,8 +105,8 @@ public abstract class DartCodeTargetBase : TemplateCodeTargetBase
 
     protected override void OnCreateTemplateContext(TemplateContext ctx)
     {
-        ctx.PushGlobal(new DartCommonTemplateExtension());
+        ctx.PushGlobal(new DartCommonTemplateExtension(Context));
     }
 
-    protected override ICodeStyle DefaultCodeStyle => CodeFormatManager.Ins.DartDefaultCodeStyle;
+    protected override ICodeStyle DefaultCodeStyle => Context.CodeFormat.DartDefaultCodeStyle;
 }

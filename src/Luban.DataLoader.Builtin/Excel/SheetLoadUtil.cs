@@ -18,10 +18,10 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Data.Common;
 using ExcelDataReader;
 using Luban.Diagnostics;
 using Luban.Utils;
-using System.Data.Common;
 
 namespace Luban.DataLoader.Builtin.Excel;
 
@@ -66,12 +66,14 @@ public static class SheetLoadUtil
         }
     }
 
-    private static readonly AsyncLocal<string> s_curExcel = new();
-
-    public static IEnumerable<RawSheet> LoadRawSheets(string rawUrl, string sheetName, Stream stream)
+    public static IEnumerable<RawSheet> LoadRawSheets(
+        string rawUrl,
+        string sheetName,
+        Stream stream,
+        MessageCatalog messages = null
+    )
     {
         s_logger.Trace("{filename} {sheet}", rawUrl, sheetName);
-        s_curExcel.Value = rawUrl;
         string ext = Path.GetExtension(rawUrl);
         using (var reader = CreateSheetReader(ext, stream))
         {
@@ -82,7 +84,7 @@ public static class SheetLoadUtil
                     RawSheet sheet;
                     try
                     {
-                        sheet = ParseRawSheet(reader);
+                        sheet = ParseRawSheet(rawUrl, reader, messages ?? MessageCatalog.English);
                     }
                     catch (Exception e)
                     {
@@ -97,7 +99,7 @@ public static class SheetLoadUtil
         }
     }
 
-    private static RawSheet ParseRawSheet(IExcelDataReader reader)
+    private static RawSheet ParseRawSheet(string rawUrl, IExcelDataReader reader, MessageCatalog messages)
     {
         bool orientRow;
 
@@ -105,13 +107,17 @@ public static class SheetLoadUtil
         {
             return null;
         }
-        var cells = ParseRawSheetContent(reader, orientRow, false);
-        ValidateTitles(cells);
+        var cells = ParseRawSheetContent(rawUrl, reader, orientRow, false, messages);
+        ValidateTitles(rawUrl, cells, messages);
         var title = ParseTitle(cells, reader.MergeCells, orientRow);
         cells.RemoveAll(c => IsNotDataRow(c));
-        return new RawSheet() { Title = title, SheetName = reader.Name, Cells = cells };
+        return new RawSheet()
+        {
+            Title = title,
+            SheetName = reader.Name,
+            Cells = cells,
+        };
     }
-
 
     private static readonly HashSet<string> s_knownSpecialTags = new()
     {
@@ -126,7 +132,7 @@ public static class SheetLoadUtil
 
     private const char s_sep = '#';
 
-    private static void ValidateTitles(List<List<Cell>> rows)
+    private static void ValidateTitles(string rawUrl, List<List<Cell>> rows, MessageCatalog messages)
     {
         foreach (var row in rows)
         {
@@ -143,12 +149,15 @@ public static class SheetLoadUtil
             {
                 break;
             }
-            var tags = StringUtil.SplitStringWithEscape(rowTag.Substring(2), s_sep).Where(s => !string.IsNullOrEmpty(s)).ToList();
+            var tags = StringUtil
+                .SplitStringWithEscape(rowTag.Substring(2), s_sep)
+                .Where(s => !string.IsNullOrEmpty(s))
+                .ToList();
             foreach (string tag in tags)
             {
                 if (!s_knownSpecialTags.Contains(tag))
                 {
-                    s_logger.Error(MessageCatalog.Format("warn.excel.unknown_row_tag", s_curExcel.Value, rowTag, tag));
+                    s_logger.Error(messages.Format("warn.excel.unknown_row_tag", rawUrl, rowTag, tag));
                 }
             }
         }
@@ -172,7 +181,7 @@ public static class SheetLoadUtil
             Name = "__root__",
             Tags = new Dictionary<string, string>(),
             FromIndex = 0,
-            ToIndex = cells.Select(r => r.Count).Max() - 1
+            ToIndex = cells.Select(r => r.Count).Max() - 1,
         };
 
         if (!TryFindTopTitle(cells, out var topTitleRowIndex))
@@ -210,7 +219,11 @@ public static class SheetLoadUtil
             {
                 throw new LubanException("error.excel.ampersand_separator", s_sep);
             }
-            var tags = StringUtil.SplitStringWithEscape(rowTag.Substring(2), s_sep).Select(s => s.Trim()).Where(s => !string.IsNullOrEmpty(s)).ToList();
+            var tags = StringUtil
+                .SplitStringWithEscape(rowTag.Substring(2), s_sep)
+                .Select(s => s.Trim())
+                .Where(s => !string.IsNullOrEmpty(s))
+                .ToList();
             if (tags.Contains("field") || tags.Contains("var") || tags.Contains("+"))
             {
                 rowIndex = i;
@@ -299,7 +312,25 @@ public static class SheetLoadUtil
         return (titleName, tags);
     }
 
-    private static void ParseSubTitles(Title title, List<List<Cell>> cells, CellRange[] mergeCells, bool orientRow, int excelRowIndex)
+    private static (string Name, Dictionary<string, string> Tags) ParseTitleCell(Cell cell, string text)
+    {
+        var (name, tags) = ParseNameAndMetaAttrs(text);
+        ValidateTitleName(cell, name);
+        return (name, tags);
+    }
+
+    private static void ValidateTitleName(Cell cell, string name)
+    {
+        StringUtil.ValidateSchemaIdentifier(name, $"R{cell.Row + 1}C{cell.Column + 1}");
+    }
+
+    private static void ParseSubTitles(
+        Title title,
+        List<List<Cell>> cells,
+        CellRange[] mergeCells,
+        bool orientRow,
+        int excelRowIndex
+    )
     {
         var rowIndex = excelRowIndex - 1;
         var titleRow = cells[rowIndex];
@@ -311,21 +342,35 @@ public static class SheetLoadUtil
                 if (orientRow)
                 {
                     //if (mergeCell.FromRow <= 1 && mergeCell.ToRow >= 1)
-                    if (mergeCell.FromRow == rowIndex && mergeCell.FromColumn >= title.FromIndex && mergeCell.FromColumn <= title.ToIndex)
+                    if (
+                        mergeCell.FromRow == rowIndex
+                        && mergeCell.FromColumn >= title.FromIndex
+                        && mergeCell.FromColumn <= title.ToIndex
+                    )
                     {
                         var nameAndAttrs = titleRow[mergeCell.FromColumn].Value?.ToString()?.Trim();
                         if (IsIgnoreTitle(nameAndAttrs))
                         {
                             continue;
                         }
-                        var (titleName, tags) = ParseNameAndMetaAttrs(nameAndAttrs);
-                        subTitle = new Title() { Name = titleName, Tags = tags, FromIndex = mergeCell.FromColumn, ToIndex = mergeCell.ToColumn };
+                        var (titleName, tags) = ParseTitleCell(titleRow[mergeCell.FromColumn], nameAndAttrs);
+                        subTitle = new Title()
+                        {
+                            Name = titleName,
+                            Tags = tags,
+                            FromIndex = mergeCell.FromColumn,
+                            ToIndex = mergeCell.ToColumn,
+                        };
                         //s_logger.Info("=== sheet:{sheet} title:{title}", Name, newTitle);
                     }
                 }
                 else
                 {
-                    if (mergeCell.FromColumn == rowIndex && mergeCell.FromRow >= title.FromIndex && mergeCell.FromRow <= title.ToIndex)
+                    if (
+                        mergeCell.FromColumn == rowIndex
+                        && mergeCell.FromRow >= title.FromIndex
+                        && mergeCell.FromRow <= title.ToIndex
+                    )
                     {
                         // 标题 行
                         var nameAndAttrs = titleRow[mergeCell.FromRow].Value?.ToString()?.Trim();
@@ -333,8 +378,14 @@ public static class SheetLoadUtil
                         {
                             continue;
                         }
-                        var (titleName, tags) = ParseNameAndMetaAttrs(nameAndAttrs);
-                        subTitle = new Title() { Name = titleName, Tags = tags, FromIndex = mergeCell.FromRow, ToIndex = mergeCell.ToRow };
+                        var (titleName, tags) = ParseTitleCell(titleRow[mergeCell.FromRow], nameAndAttrs);
+                        subTitle = new Title()
+                        {
+                            Name = titleName,
+                            Tags = tags,
+                            FromIndex = mergeCell.FromRow,
+                            ToIndex = mergeCell.ToRow,
+                        };
                     }
                 }
                 if (subTitle == null)
@@ -342,12 +393,14 @@ public static class SheetLoadUtil
                     continue;
                 }
 
-                if (excelRowIndex < cells.Count && TryFindNextSubFieldRowIndex(cells, excelRowIndex, out int nextRowIndex))
+                if (
+                    excelRowIndex < cells.Count
+                    && TryFindNextSubFieldRowIndex(cells, excelRowIndex, out int nextRowIndex)
+                )
                 {
                     ParseSubTitles(subTitle, cells, mergeCells, orientRow, nextRowIndex + 1);
                 }
                 title.AddSubTitle(subTitle);
-
             }
         }
 
@@ -358,11 +411,10 @@ public static class SheetLoadUtil
             {
                 continue;
             }
-            var (titleName, tags) = ParseNameAndMetaAttrs(nameAndAttrs);
+            var (titleName, tags) = ParseTitleCell(titleRow[i], nameAndAttrs);
 
             Title subTitle;
             // [field,,,, field] 形成多列字段
-
 
             if (titleName.StartsWith('['))
             {
@@ -380,6 +432,7 @@ public static class SheetLoadUtil
                     {
                         continue;
                     }
+                    ValidateTitleName(titleRow[i], endNamePair);
                     if (!endNamePair.EndsWith(']') || endNamePair[0..^1] != titleName)
                     {
                         throw new LubanException("error.excel.group_end_mismatch", titleName, endNamePair);
@@ -397,7 +450,13 @@ public static class SheetLoadUtil
                     titleName = titleName.Substring(1);
                     tags["multi_rows"] = "1";
                 }
-                subTitle = new Title() { Name = titleName, Tags = tags, FromIndex = startIndex, ToIndex = i };
+                subTitle = new Title()
+                {
+                    Name = titleName,
+                    Tags = tags,
+                    FromIndex = startIndex,
+                    ToIndex = i,
+                };
             }
             else
             {
@@ -412,7 +471,13 @@ public static class SheetLoadUtil
                         continue;
                     }
                 }
-                subTitle = new Title() { Name = titleName, Tags = tags, FromIndex = i, ToIndex = i };
+                subTitle = new Title()
+                {
+                    Name = titleName,
+                    Tags = tags,
+                    FromIndex = i,
+                    ToIndex = i,
+                };
             }
             if (excelRowIndex < cells.Count && TryFindNextSubFieldRowIndex(cells, excelRowIndex, out int nextRowIndex))
             {
@@ -484,6 +549,7 @@ public static class SheetLoadUtil
     {
         return IsRowTagEqual(row, "##type");
     }
+
     private static bool IsGroupRow(List<Cell> row)
     {
         return IsRowTagEqual(row, "##group");
@@ -511,12 +577,20 @@ public static class SheetLoadUtil
 
     private static bool IsEmptyRow(List<Cell> row)
     {
-        return row.All(c => c.Value == null || c.Value is InvalidExcelValue || string.IsNullOrWhiteSpace(c.Value.ToString()));
+        return row.All(c =>
+            c.Value == null || c.Value is InvalidExcelValue || string.IsNullOrWhiteSpace(c.Value.ToString())
+        );
     }
 
     const int maxEmptyRowCount = 300;
 
-    private static List<List<Cell>> ParseRawSheetContent(IExcelDataReader reader, bool orientRow, bool headerOnly)
+    private static List<List<Cell>> ParseRawSheetContent(
+        string rawUrl,
+        IExcelDataReader reader,
+        bool orientRow,
+        bool headerOnly,
+        MessageCatalog messages
+    )
     {
         // TODO 优化性能
         // 几个思路
@@ -549,7 +623,9 @@ public static class SheetLoadUtil
                 ++emptyRowCount;
                 if (emptyRowCount == maxEmptyRowCount)
                 {
-                    s_logger.Warn(MessageCatalog.Format("warn.excel.too_many_empty_rows", s_curExcel.Value, reader.Name, maxEmptyRowCount));
+                    s_logger.Warn(
+                        messages.Format("warn.excel.too_many_empty_rows", rawUrl, reader.Name, maxEmptyRowCount)
+                    );
                 }
             }
             else
@@ -587,7 +663,12 @@ public static class SheetLoadUtil
         return finalRows;
     }
 
-    public static RawSheetTableDefInfo LoadSheetTableDefInfo(string rawUrl, string sheetName, Stream stream)
+    public static RawSheetTableDefInfo LoadSheetTableDefInfo(
+        string rawUrl,
+        string sheetName,
+        Stream stream,
+        MessageCatalog messages = null
+    )
     {
         s_logger.Trace("{filename} {sheet}", rawUrl, sheetName);
         string ext = Path.GetExtension(rawUrl);
@@ -599,7 +680,7 @@ public static class SheetLoadUtil
                 {
                     try
                     {
-                        var tableDefInfo = ParseSheetTableDefInfo(rawUrl, reader);
+                        var tableDefInfo = ParseSheetTableDefInfo(rawUrl, reader, messages ?? MessageCatalog.English);
                         if (tableDefInfo != null)
                         {
                             return tableDefInfo;
@@ -609,14 +690,17 @@ public static class SheetLoadUtil
                     {
                         throw new LubanException(e, "error.excel.read_fail", rawUrl, reader.Name);
                     }
-
                 }
             } while (reader.NextResult());
         }
         throw new LubanException("error.excel.no_table_def", rawUrl, sheetName);
     }
 
-    private static RawSheetTableDefInfo ParseSheetTableDefInfo(string rawUrl, IExcelDataReader reader)
+    private static RawSheetTableDefInfo ParseSheetTableDefInfo(
+        string rawUrl,
+        IExcelDataReader reader,
+        MessageCatalog messages
+    )
     {
         bool orientRow;
 
@@ -624,7 +708,7 @@ public static class SheetLoadUtil
         {
             return null;
         }
-        var cells = ParseRawSheetContent(reader, orientRow, true);
+        var cells = ParseRawSheetContent(rawUrl, reader, orientRow, true, messages);
         var title = ParseTitle(cells, reader.MergeCells, orientRow);
 
         int typeRowIndex = cells.FindIndex(IsTypeRow);
@@ -684,17 +768,19 @@ public static class SheetLoadUtil
                     desc = descRow?[subTitle.FromIndex].Value?.ToString() ?? "";
                 }
             }
-            fields.Add(subTitle.Name, new FieldInfo()
-            {
-                Name = subTitle.Name,
-                Tags = subTitle.Tags,
-                Type = typeRow[subTitle.FromIndex].Value?.ToString() ?? "",
-                Groups = groupRow?[subTitle.FromIndex].Value?.ToString() ?? "",
-                Desc = desc,
-            });
+            fields.Add(
+                subTitle.Name,
+                new FieldInfo()
+                {
+                    Name = subTitle.Name,
+                    Tags = subTitle.Tags,
+                    Type = typeRow[subTitle.FromIndex].Value?.ToString() ?? "",
+                    Groups = groupRow?[subTitle.FromIndex].Value?.ToString() ?? "",
+                    Desc = desc,
+                }
+            );
         }
 
         return new RawSheetTableDefInfo() { FieldInfos = fields };
     }
-
 }

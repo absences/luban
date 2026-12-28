@@ -31,6 +31,17 @@ namespace Luban.L10N;
 [TextProvider("default")]
 public class DefaultTextProvider : ITextProvider
 {
+    private readonly GenerationContext _data;
+    private readonly EnvManager _options;
+    private readonly DataLoaderManager _loaders;
+
+    public DefaultTextProvider(GenerationContext data, EnvManager options, DataLoaderManager loaders)
+    {
+        _data = data;
+        _options = options;
+        _loaders = loaders;
+    }
+
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private string _keyFieldName;
@@ -44,25 +55,54 @@ public class DefaultTextProvider : ITextProvider
 
     public void Load()
     {
-        EnvManager env = EnvManager.Current;
+        EnvManager env = _options;
 
-        _keyFieldName = env.GetOptionOrDefault(BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NTextFileKeyFieldName, false, "");
+        _keyFieldName = env.GetOptionOrDefault(
+            BuiltinOptionNames.L10NFamily,
+            BuiltinOptionNames.L10NTextFileKeyFieldName,
+            false,
+            ""
+        );
         if (string.IsNullOrWhiteSpace(_keyFieldName))
         {
-            throw new LubanException("error.l10n.missing_key_field", BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NTextFileKeyFieldName);
+            throw new LubanException(
+                "error.l10n.missing_key_field",
+                BuiltinOptionNames.L10NFamily,
+                BuiltinOptionNames.L10NTextFileKeyFieldName
+            );
         }
 
-        _convertTextKeyToValue = DataUtil.ParseBool(env.GetOptionOrDefault(BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NConvertTextKeyToValue, false, "false"));
+        _convertTextKeyToValue = DataUtil.ParseBool(
+            env.GetOptionOrDefault(
+                BuiltinOptionNames.L10NFamily,
+                BuiltinOptionNames.L10NConvertTextKeyToValue,
+                false,
+                "false"
+            )
+        );
         if (_convertTextKeyToValue)
         {
-            _ValueFieldName = env.GetOptionOrDefault(BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NTextFileLanguageFieldName, false, "");
+            _ValueFieldName = env.GetOptionOrDefault(
+                BuiltinOptionNames.L10NFamily,
+                BuiltinOptionNames.L10NTextFileLanguageFieldName,
+                false,
+                ""
+            );
             if (string.IsNullOrWhiteSpace(_ValueFieldName))
             {
-                throw new LubanException("error.l10n.missing_language_field", BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NTextFileLanguageFieldName);
+                throw new LubanException(
+                    "error.l10n.missing_language_field",
+                    BuiltinOptionNames.L10NFamily,
+                    BuiltinOptionNames.L10NTextFileLanguageFieldName
+                );
             }
         }
 
-        string textProviderFile = env.GetOption(BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NTextFilePath, false);
+        string textProviderFile = env.GetOption(
+            BuiltinOptionNames.L10NFamily,
+            BuiltinOptionNames.L10NTextFilePath,
+            false
+        );
         LoadTextListFromFile(textProviderFile);
     }
 
@@ -80,27 +120,41 @@ public class DefaultTextProvider : ITextProvider
 
     private void LoadTextListFromFile(string fileName)
     {
-        var ass = new DefAssembly(new RawAssembly()
+        var ass = new DefAssembly(
+            new RawAssembly()
+            {
+                Targets = new List<RawTarget>
+                {
+                    new() { Name = "default", Manager = "Tables" },
+                },
+            },
+            "default",
+            new List<string>(),
+            null,
+            null,
+            _data.Assembly.Validators
+        );
+
+        var rawFields = new List<RawField>
         {
-            Targets = new List<RawTarget> { new() { Name = "default", Manager = "Tables" } },
-        }, "default", new List<string>(), null, null);
-
-
-        var rawFields = new List<RawField> { new() { Name = _keyFieldName, Type = "string" }, };
+            new() { Name = _keyFieldName, Type = "string" },
+        };
         if (_convertTextKeyToValue)
         {
             rawFields.Add(new() { Name = _ValueFieldName, Type = "string" });
         }
-        var defTableRecordType = new DefBean(new RawBean()
-        {
-            Namespace = "__intern__",
-            Name = "__TextInfo__",
-            Parent = "",
-            Alias = "",
-            IsValueType = false,
-            Sep = "",
-            Fields = rawFields,
-        })
+        var defTableRecordType = new DefBean(
+            new RawBean()
+            {
+                Namespace = "__intern__",
+                Name = "__TextInfo__",
+                Parent = "",
+                Alias = "",
+                IsValueType = false,
+                Sep = "",
+                Fields = rawFields,
+            }
+        )
         {
             Assembly = ass,
         };
@@ -111,13 +165,18 @@ public class DefaultTextProvider : ITextProvider
         defTableRecordType.PostCompile();
         var tableRecordType = TBean.Create(false, defTableRecordType, null);
 
-        string inputDataDir = GenerationContext.GetInputDataPath();
+        string inputDataDir = _data.GetInputDataPath();
         foreach (string subFile in fileName.Split(';', ','))
         {
             foreach (var atomFile in FileUtil.GetFileOrDirectory(inputDataDir, subFile))
             {
                 (var actualFile, var sheetName) = FileUtil.SplitFileAndSheetName(FileUtil.Standardize(atomFile));
-                var records = DataLoaderManager.Ins.LoadTableFile(tableRecordType, actualFile, sheetName, new Dictionary<string, string>());
+                var records = _loaders.LoadTableFile(
+                    tableRecordType,
+                    actualFile,
+                    sheetName,
+                    new Dictionary<string, string>()
+                );
 
                 foreach (var r in records)
                 {
@@ -127,12 +186,14 @@ public class DefaultTextProvider : ITextProvider
                     string value = _convertTextKeyToValue ? ((DString)data.GetField(_ValueFieldName)).Value : key;
                     if (string.IsNullOrEmpty(key))
                     {
-                        s_logger.Error(MessageCatalog.Format("error.l10n.empty_key", atomFile, key));
+                        s_logger.Error(_data.Validation.Messages.Format("error.l10n.empty_key", atomFile, key));
+                        ReportInvalidKey(r, key, "error.l10n.empty_key", atomFile);
                         continue;
                     }
                     if (!_texts.TryAdd(key, value))
                     {
-                        s_logger.Error(MessageCatalog.Format("error.l10n.duplicate_key", atomFile, key));
+                        s_logger.Error(_data.Validation.Messages.Format("error.l10n.duplicate_key", atomFile, key));
+                        ReportInvalidKey(r, key, "error.l10n.duplicate_key", atomFile);
                     }
                 }
             }
@@ -144,14 +205,34 @@ public class DefaultTextProvider : ITextProvider
         _unknownTextKeys.Add(key);
     }
 
+    private void ReportInvalidKey(Record record, string key, string code, string file)
+    {
+        var source = record.GetSource(_keyFieldName);
+        _data.Validation.Add(
+            new DiagnosticItem
+            {
+                Category = "validation",
+                Rule = "text",
+                Code = code,
+                Message = _data.Validation.Messages.Format(code, file, key),
+                FieldPath = _keyFieldName,
+                ActualValue = key,
+                Expected = new { nonEmpty = true, unique = true },
+                Source = source,
+                File = source.File,
+                Location = source.Cell ?? source.Path ?? source.Sheet,
+            }
+        );
+    }
+
     public void ProcessDatas()
     {
         if (_convertTextKeyToValue)
         {
-            var trans = new TextKeyToValueTransformer(this);
-            foreach (var table in GenerationContext.Current.Tables)
+            var trans = new TextKeyToValueTransformer(this, _data.Validation.Messages);
+            foreach (var table in _data.Tables)
             {
-                foreach (var record in GenerationContext.Current.GetTableAllDataList(table))
+                foreach (var record in _data.GetTableAllDataList(table))
                 {
                     record.Data = (DBean)record.Data.Apply(trans, table.ValueTType);
                 }

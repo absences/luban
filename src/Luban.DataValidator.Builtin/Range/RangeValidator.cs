@@ -37,9 +37,7 @@ public class RangeValidator : DataValidatorBase
     private Func<DType, long> _longGetter;
     private Func<DType, double> _doubleGetter;
 
-    public RangeValidator()
-    {
-    }
+    public RangeValidator() { }
 
     public override void Compile(DefField field, TType type)
     {
@@ -88,10 +86,21 @@ public class RangeValidator : DataValidatorBase
 
     public override void Validate(DataValidatorContext ctx, TType type, DType data)
     {
-        if ((_longRange != null && !_longRange.CheckInRange(_longGetter(data))) || (_doubleRange != null && !_doubleRange.CheckInRange(_doubleGetter(data))))
+        if (
+            (_longRange != null && !_longRange.CheckInRange(_longGetter(data)))
+            || (_doubleRange != null && !_doubleRange.CheckInRange(_doubleGetter(data)))
+        )
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.range.out_of_range", DataValidatorContext.CurrentRecordPath, data, Source, Args));
-            GenerationContext.Current.LogValidatorFail(this);
+            Fail(
+                ctx,
+                data,
+                "error.validator.range.out_of_range",
+                new { range = Args },
+                ctx.RecordPath,
+                data,
+                ctx.Source,
+                Args
+            );
         }
     }
 }

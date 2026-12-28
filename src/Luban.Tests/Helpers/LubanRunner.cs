@@ -1,6 +1,7 @@
 // Copyright 2025 Code Philosophy
 
 using System.Text;
+using Luban.Diagnostics;
 using Luban.Pipeline;
 using Luban.Schema;
 using NLog;
@@ -9,12 +10,10 @@ using Xunit;
 namespace Luban.Tests.Helpers;
 
 /// <summary>
-/// Serializes pipeline runs so plugin registration / managers do not race across tests.
+/// Keeps integration fixtures that share output paths in one collection.
 /// </summary>
 [CollectionDefinition("LubanPipeline", DisableParallelization = true)]
-public class LubanPipelineCollection : ICollectionFixture<object>
-{
-}
+public class LubanPipelineCollection : ICollectionFixture<object> { }
 
 public sealed class LubanRunResult
 {
@@ -25,14 +24,23 @@ public sealed class LubanRunResult
     public bool AnyValidatorFail { get; init; }
 
     public Exception Exception { get; init; }
+    public DiagnosticReport Report { get; init; }
 
     public bool Succeeded => Exception == null;
 }
 
 public static class LubanRunner
 {
-    private static bool s_nlogConfigured;
-    private static readonly object s_lock = new();
+    static LubanRunner()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        LogManager
+            .Setup()
+            .LoadConfiguration(builder =>
+            {
+                builder.ForLogger().FilterMinLevel(LogLevel.Warn).WriteToConsole();
+            });
+    }
 
     public static LubanRunResult Run(
         string confPath,
@@ -46,11 +54,9 @@ public static class LubanRunner
         IEnumerable<string> excludeTags = null,
         Dictionary<string, string> variants = null,
         Dictionary<string, string> extraOptions = null,
-        bool throwOnError = true)
+        bool throwOnError = true
+    )
     {
-        EnsureLogging();
-        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
-
         confPath = Path.GetFullPath(confPath);
         if (!File.Exists(confPath))
         {
@@ -106,16 +112,25 @@ public static class LubanRunner
 
         bool validatorFail = false;
         Exception caught = null;
+        DiagnosticReport report = null;
         try
         {
-            using var scope = PipelineScope.Create(options, scanPluginAssemblies: true);
-            using (scope.Enter())
+            var scope = RunSession.Create(options);
             {
                 scope.Config = config;
-                var pipeline = scope.Pipelines.CreatePipeline("default");
+                var pipeline = scope.Pipelines.CreatePipeline("default", scope);
                 scope.Pipeline = pipeline;
-                pipeline.Run(args);
-                validatorFail = scope.GenerationContext.AnyValidatorFail;
+                try
+                {
+                    pipeline.Run(args);
+                    validatorFail = scope.GenerationContext.AnyValidatorFail;
+                    report = scope.Validation.Report();
+                }
+                catch (Exception e)
+                {
+                    report = scope.Validation.Report(e);
+                    throw;
+                }
             }
         }
         catch (Exception e)
@@ -133,6 +148,7 @@ public static class LubanRunner
             DataDir = outputDataDir,
             AnyValidatorFail = validatorFail,
             Exception = caught,
+            Report = report,
         };
     }
 
@@ -147,7 +163,8 @@ public static class LubanRunner
         Dictionary<string, string> variants = null,
         Dictionary<string, string> extraOptions = null,
         bool throwOnError = true,
-        TempWorkspace workspace = null)
+        TempWorkspace workspace = null
+    )
     {
         workspace ??= new TempWorkspace();
         return Run(
@@ -162,24 +179,7 @@ public static class LubanRunner
             excludeTags,
             variants,
             extraOptions,
-            throwOnError);
-    }
-
-    private static void EnsureLogging()
-    {
-        lock (s_lock)
-        {
-            if (s_nlogConfigured)
-            {
-                return;
-            }
-
-            LogManager.Setup().LoadConfiguration(builder =>
-            {
-                builder.ForLogger().FilterMinLevel(LogLevel.Warn).WriteToConsole();
-            });
-            Diagnostics.MessageCatalog.Init("en");
-            s_nlogConfigured = true;
-        }
+            throwOnError
+        );
     }
 }

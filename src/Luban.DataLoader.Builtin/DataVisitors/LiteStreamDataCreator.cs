@@ -20,9 +20,9 @@
 
 using Luban.DataLoader.Builtin.Lite;
 using Luban.DataLoader.Builtin.Utils;
-using Luban.Diagnostics;
 using Luban.Datas;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.Types;
 using Luban.TypeVisitors;
 using Luban.Utils;
@@ -46,7 +46,6 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
 
     public DType Accept(TBool type, LiteStream x)
     {
-
         string d = x.ReadData();
         if (CheckNull(type.IsNullable, d))
         {
@@ -62,7 +61,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        if (!LoadDataUtil.TryParseExcelByteFromNumberOrConstAlias(d, out byte v))
+        if (!LoadDataUtil.TryParseExcelByteFromNumberOrConstAlias(type.Assembly, d, out byte v))
         {
             throw new LubanException("error.data.invalid_byte", d);
         }
@@ -76,7 +75,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        if (!LoadDataUtil.TryParseExcelShortFromNumberOrConstAlias(d, out short v))
+        if (!LoadDataUtil.TryParseExcelShortFromNumberOrConstAlias(type.Assembly, d, out short v))
         {
             throw new LubanException("error.data.invalid_short", d);
         }
@@ -90,7 +89,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        if (!LoadDataUtil.TryParseExcelIntFromNumberOrConstAlias(d, out var v))
+        if (!LoadDataUtil.TryParseExcelIntFromNumberOrConstAlias(type.Assembly, d, out var v))
         {
             throw new LubanException("error.data.invalid_int", d);
         }
@@ -105,7 +104,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
             return null;
         }
         //}
-        if (!LoadDataUtil.TryParseExcelLongFromNumberOrConstAlias(d, out var v))
+        if (!LoadDataUtil.TryParseExcelLongFromNumberOrConstAlias(type.Assembly, d, out var v))
         {
             throw new LubanException("error.data.invalid_long", d);
         }
@@ -119,7 +118,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        if (!LoadDataUtil.TryParseExcelFloatFromNumberOrConstAlias(d, out var v))
+        if (!LoadDataUtil.TryParseExcelFloatFromNumberOrConstAlias(type.Assembly, d, out var v))
         {
             throw new LubanException("error.data.invalid_float", d);
         }
@@ -133,7 +132,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        if (!LoadDataUtil.TryParseExcelDoubleFromNumberOrConstAlias(d, out var v))
+        if (!LoadDataUtil.TryParseExcelDoubleFromNumberOrConstAlias(type.Assembly, d, out var v))
         {
             throw new LubanException("error.data.invalid_double", d);
         }
@@ -181,7 +180,7 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
         {
             return null;
         }
-        return DataUtil.CreateDateTime(d);
+        return DataUtil.CreateDateTime(d, type.TimeZone);
     }
 
     private List<DType> CreateBeanFields(DefBean bean, LiteStream stream)
@@ -237,7 +236,6 @@ class LiteStreamDataCreator : ITypeFuncVisitor<LiteStream, DType>
             var fields = CreateBeanFields(implType, x);
             x.ReadStructOrCollectionEnd();
             return new DBean(type, implType, fields);
-
         }
         else
         {

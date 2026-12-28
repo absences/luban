@@ -31,16 +31,61 @@ public abstract class JavaCodeTargetBase : TemplateCodeTargetBase
 
     protected override string FileSuffixName => "java";
 
-    protected override ICodeStyle DefaultCodeStyle => CodeFormatManager.Ins.JavaDefaultCodeStyle;
+    protected override ICodeStyle DefaultCodeStyle => Context.CodeFormat.JavaDefaultCodeStyle;
 
     private static readonly HashSet<string> s_preservedKeyWords = new()
     {
         // java preserved key words
-        "abstract", "assert", "boolean", "break", "byte", "case", "catch", "char", "class", "const", "continue", "default",
-        "do", "double", "else", "enum", "extends", "final", "finally", "float", "for", "if", "goto", "implements", "import",
-        "instanceof", "int", "interface", "long", "native", "new", "package", "private", "protected", "public", "return",
-        "short", "static", "strictfp", "super", "switch", "synchronized", "this", "throw", "throws", "transient", "try",
-        "void", "volatile", "while"
+        "abstract",
+        "assert",
+        "boolean",
+        "break",
+        "byte",
+        "case",
+        "catch",
+        "char",
+        "class",
+        "const",
+        "continue",
+        "default",
+        "do",
+        "double",
+        "else",
+        "enum",
+        "extends",
+        "final",
+        "finally",
+        "float",
+        "for",
+        "if",
+        "goto",
+        "implements",
+        "import",
+        "instanceof",
+        "int",
+        "interface",
+        "long",
+        "native",
+        "new",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "return",
+        "short",
+        "static",
+        "strictfp",
+        "super",
+        "switch",
+        "synchronized",
+        "this",
+        "throw",
+        "throws",
+        "transient",
+        "try",
+        "void",
+        "volatile",
+        "while",
     };
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_preservedKeyWords;
@@ -52,6 +97,6 @@ public abstract class JavaCodeTargetBase : TemplateCodeTargetBase
 
     protected override void OnCreateTemplateContext(TemplateContext ctx)
     {
-        ctx.PushGlobal(new JavaCommonTemplateExtension());
+        ctx.PushGlobal(new JavaCommonTemplateExtension(Context));
     }
 }

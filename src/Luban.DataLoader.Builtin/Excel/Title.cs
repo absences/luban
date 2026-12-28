@@ -79,7 +79,7 @@ public class Title
         }
     }
 
-    private static HashSet<string> s_validTags = new()
+    private static readonly HashSet<string> s_validTags = new()
     {
         "sep",
         "non_empty",

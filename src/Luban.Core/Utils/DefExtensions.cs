@@ -18,8 +18,8 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
 using Luban.Defs;
+using Luban.Diagnostics;
 
 namespace Luban.Utils;
 
@@ -27,8 +27,6 @@ public static class DefExtensions
 {
     public static bool NeedExport(this DefField field)
     {
-        //return field.Assembly.NeedExport(field.Groups, GenerationContext.GlobalConf.Groups);
-        var groupDefs = GenerationContext.GlobalConf.Groups;
         if (field.Groups.Count == 0)
         {
             return true;
@@ -49,55 +47,75 @@ public static class DefExtensions
 
     public static bool NeedExport(this DefTable table)
     {
-        return table.Assembly.NeedExport(table.Groups, GenerationContext.GlobalConf.Groups);
+        return table.Assembly.NeedExport(table.Groups, table.Assembly.Groups.ToList());
     }
 
-
-    public static string TypeNameWithTypeMapper(this DefTypeBase type)
+    public static string TypeNameWithTypeMapper(this DefTypeBase type, string codeTargetName)
     {
         if (type.TypeMappers != null)
         {
-            string targetName = GenerationContext.Current.Target.Name;
-            string codeTargetName = GenerationContext.CurrentCodeTarget.Name;
+            string targetName = type.Assembly.Target.Name;
             foreach (var typeMapper in type.TypeMappers)
             {
                 if (typeMapper.Targets.Contains(targetName) && typeMapper.CodeTargets.Contains(codeTargetName))
                 {
-                    return typeMapper.Options.TryGetValue(BuiltinOptionNames.TypeMapperType, out var typeName) ? typeName : throw new LubanException("error.codegen.type_mapper_option", BuiltinOptionNames.TypeMapperType, type.FullName, targetName, codeTargetName);
+                    return typeMapper.Options.TryGetValue(BuiltinOptionNames.TypeMapperType, out var typeName)
+                        ? typeName
+                        : throw new LubanException(
+                            "error.codegen.type_mapper_option",
+                            BuiltinOptionNames.TypeMapperType,
+                            type.FullName,
+                            targetName,
+                            codeTargetName
+                        );
                 }
             }
         }
         return null;
     }
 
-    public static string TypeConstructorWithTypeMapper(this DefTypeBase type)
+    public static string TypeConstructorWithTypeMapper(this DefTypeBase type, string codeTargetName)
     {
         if (type.TypeMappers != null)
         {
-            string targetName = GenerationContext.Current.Target.Name;
-            string codeTargetName = GenerationContext.CurrentCodeTarget.Name;
+            string targetName = type.Assembly.Target.Name;
             foreach (var typeMapper in type.TypeMappers)
             {
                 if (typeMapper.Targets.Contains(targetName) && typeMapper.CodeTargets.Contains(codeTargetName))
                 {
-                    return typeMapper.Options.TryGetValue(BuiltinOptionNames.TypeMapperConstructor, out var typeName) ? typeName : throw new LubanException("error.codegen.type_mapper_option", BuiltinOptionNames.TypeMapperConstructor, type.FullName, targetName, codeTargetName);
+                    return typeMapper.Options.TryGetValue(BuiltinOptionNames.TypeMapperConstructor, out var typeName)
+                        ? typeName
+                        : throw new LubanException(
+                            "error.codegen.type_mapper_option",
+                            BuiltinOptionNames.TypeMapperConstructor,
+                            type.FullName,
+                            targetName,
+                            codeTargetName
+                        );
                 }
             }
         }
         return null;
     }
 
-    public static string GetTypeMapperOption(this DefTypeBase type, string option)
+    public static string GetTypeMapperOption(this DefTypeBase type, string option, string codeTargetName)
     {
         if (type.TypeMappers != null)
         {
-            string targetName = GenerationContext.Current.Target.Name;
-            string codeTargetName = GenerationContext.CurrentCodeTarget.Name;
+            string targetName = type.Assembly.Target.Name;
             foreach (var typeMapper in type.TypeMappers)
             {
                 if (typeMapper.Targets.Contains(targetName) && typeMapper.CodeTargets.Contains(codeTargetName))
                 {
-                    return typeMapper.Options.TryGetValue(option, out var typeName) ? typeName : throw new LubanException("error.codegen.type_mapper_option", option, type.FullName, targetName, codeTargetName);
+                    return typeMapper.Options.TryGetValue(option, out var typeName)
+                        ? typeName
+                        : throw new LubanException(
+                            "error.codegen.type_mapper_option",
+                            option,
+                            type.FullName,
+                            targetName,
+                            codeTargetName
+                        );
                 }
             }
         }

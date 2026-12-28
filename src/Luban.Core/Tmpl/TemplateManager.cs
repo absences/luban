@@ -18,26 +18,47 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Collections.Concurrent;
+using System.Text;
 using Luban.Diagnostics;
 using Luban.Pipeline;
 using Scriban;
-using System.Collections.Concurrent;
-using System.Text;
 
 namespace Luban.Tmpl;
 
 public class TemplateManager
 {
+    private readonly MessageCatalog _messages;
+
+    public TemplateManager(MessageCatalog messages = null)
+    {
+        _messages = messages ?? MessageCatalog.English;
+    }
+
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
-
-    public static TemplateManager Ins => PipelineScope.Current.Templates;
-
 
     private readonly List<string> _templateSearchPaths = new();
 
     private readonly ConcurrentDictionary<string, Template> _templates = new();
 
     private readonly ConcurrentDictionary<string, string> _templateStrings = new();
+
+    public TemplateManager Fork()
+    {
+        var child = new TemplateManager(_messages);
+        child._templateSearchPaths.AddRange(_templateSearchPaths);
+        foreach (var pair in _templates)
+        {
+            child._templates.TryAdd(pair.Key, pair.Value);
+        }
+
+        foreach (var pair in _templateStrings)
+        {
+            child._templateStrings.TryAdd(pair.Key, pair.Value);
+        }
+
+        return child;
+    }
 
     public void Init()
     {
@@ -54,13 +75,16 @@ public class TemplateManager
         {
             if (sureExists)
             {
-                s_logger.Error(MessageCatalog.Format("error.tmpl.search_path_not_exists", templateSearchPath));
+                s_logger.Error(_messages.Format("error.tmpl.search_path_not_exists", templateSearchPath));
             }
             return;
         }
         if (addFirst)
         {
             _templateSearchPaths.Insert(0, templateSearchPath);
+            // A higher-priority directory can shadow both parsed templates and cached source.
+            _templateStrings.Clear();
+            _templates.Clear();
         }
         else
         {
@@ -94,7 +118,9 @@ public class TemplateManager
         {
             return strTpl;
         }
-        throw new FileNotFoundException($"can't find {templateName}.sbn in paths:{string.Join(';', _templateSearchPaths)}");
+        throw new FileNotFoundException(
+            $"can't find {templateName}.sbn in paths:{string.Join(';', _templateSearchPaths)}"
+        );
     }
 
     public Scriban.Template GetTemplate(string templateName)

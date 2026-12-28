@@ -18,12 +18,12 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Text.RegularExpressions;
 using Luban.Datas;
 using Luban.Defs;
 using Luban.Diagnostics;
 using Luban.Types;
 using Luban.Validator;
-using System.Text.RegularExpressions;
 
 namespace Luban.DataValidator.Builtin.Str;
 
@@ -36,9 +36,7 @@ public class RegexValidator : DataValidatorBase
 
     private Func<DType, string> _stringGetter;
 
-    public RegexValidator()
-    {
-    }
+    public RegexValidator() { }
 
     public override void Compile(DefField field, TType type)
     {
@@ -57,7 +55,6 @@ public class RegexValidator : DataValidatorBase
         }
     }
 
-
     public override void Validate(DataValidatorContext ctx, TType type, DType data)
     {
         Validate(ctx, type.IsNullable, data);
@@ -67,8 +64,16 @@ public class RegexValidator : DataValidatorBase
     {
         if (!_regex.IsMatch(_stringGetter(data)))
         {
-            s_logger.Error(MessageCatalog.Format("error.validator.regex.mismatch", RecordPath, data, Source, _regex));
-            GenerationContext.Current.LogValidatorFail(this);
+            Fail(
+                ctx,
+                data,
+                "error.validator.regex.mismatch",
+                new { pattern = Args },
+                ctx.RecordPath,
+                data,
+                ctx.Source,
+                _regex
+            );
         }
     }
 }

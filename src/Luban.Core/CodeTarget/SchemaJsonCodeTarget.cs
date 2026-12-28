@@ -18,9 +18,9 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Collections.Generic;
 using Luban.Defs;
 using Luban.Schema;
-using System.Collections.Generic;
 
 namespace Luban.CodeTarget;
 
@@ -39,29 +39,19 @@ public class SchemaJsonCodeTarget : CodeTargetBase
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_emptyKeywords;
 
-    public override void ValidateDefinition(GenerationContext ctx)
-    {
-    }
+    public override void ValidateDefinition(GenerationContext ctx) { }
 
     public override void Handle(GenerationContext ctx, OutputFileManifest manifest)
     {
-        string outputFile = EnvManager.Current.GetOptionOrDefault(Name, "outputFile", true, "schema.json");
+        string outputFile = Context.Options.GetOptionOrDefault(Name, "outputFile", true, "schema.json");
         manifest.AddFile(CreateOutputFile(outputFile, SchemaJsonExporter.Export(ctx)));
     }
 
-    public override void GenerateTables(GenerationContext ctx, List<DefTable> tables, CodeWriter writer)
-    {
-    }
+    public override void GenerateTables(GenerationContext ctx, List<DefTable> tables, CodeWriter writer) { }
 
-    public override void GenerateTable(GenerationContext ctx, DefTable table, CodeWriter writer)
-    {
-    }
+    public override void GenerateTable(GenerationContext ctx, DefTable table, CodeWriter writer) { }
 
-    public override void GenerateBean(GenerationContext ctx, DefBean bean, CodeWriter writer)
-    {
-    }
+    public override void GenerateBean(GenerationContext ctx, DefBean bean, CodeWriter writer) { }
 
-    public override void GenerateEnum(GenerationContext ctx, DefEnum @enum, CodeWriter writer)
-    {
-    }
+    public override void GenerateEnum(GenerationContext ctx, DefEnum @enum, CodeWriter writer) { }
 }

@@ -18,12 +18,14 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
-using Luban.Diagnostics;
+using System.Collections.Concurrent;
+using System.Diagnostics;
 using Luban.CodeFormat;
 using Luban.CodeTarget;
 using Luban.DataLoader;
 using Luban.Datas;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.L10N;
 using Luban.Pipeline;
 using Luban.RawDefs;
@@ -32,8 +34,6 @@ using Luban.Types;
 using Luban.TypeVisitors;
 using Luban.Utils;
 using Luban.Validator;
-using System.Collections.Concurrent;
-using System.Diagnostics;
 
 namespace Luban;
 
@@ -44,27 +44,18 @@ public class GenerationContextBuilder
     public List<string> IncludeTags { get; set; }
 
     public List<string> ExcludeTags { get; set; }
-
-    public string TimeZone { get; set; }
 }
 
 public class GenerationContext
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
-    public static GenerationContext Current => PipelineScope.Current.GenerationContext;
-
-    public static ICodeTarget CurrentCodeTarget
-    {
-        get => PipelineScope.Current.CurrentCodeTarget;
-        set => PipelineScope.Current.CurrentCodeTarget = value;
-    }
-
-    public static LubanConfig GlobalConf
-    {
-        get => PipelineScope.Current.Config;
-        set => PipelineScope.Current.Config = value;
-    }
+    public LubanConfig Config { get; }
+    public EnvManager Options { get; }
+    public ValidationSession Validation { get; }
+    public Inspection.TextSourceFiles SourceFiles { get; }
+    public DataLoaderManager DataLoaders { get; }
+    private readonly L10NManager _l10n;
 
     public DefAssembly Assembly { get; private set; }
 
@@ -94,37 +85,68 @@ public class GenerationContext
 
     private readonly Dictionary<string, object> _uniqueObjects = new();
 
-    private readonly HashSet<Type> _failedValidatorTypes = new();
-
     private bool _exportEmptyGroupsTypes;
+
+    public void LoadTextResources()
+    {
+        try
+        {
+            TextProvider?.Load();
+        }
+        catch
+        {
+            Validation.Stage("text", "error", "text_provider_load_failed");
+            throw;
+        }
+    }
 
     public void LoadDatas()
     {
         s_logger.Info("load datas begin");
-        TextProvider?.Load();
-        DataLoaderManager.Ins.LoadDatas(this);
+        LoadTextResources();
+        DataLoaders.LoadDatas(this);
         s_logger.Info("load datas end");
     }
 
-    public GenerationContext()
+    public GenerationContext(
+        LubanConfig config,
+        EnvManager options,
+        ValidationSession validation,
+        DataLoaderManager loaders,
+        L10NManager l10n,
+        Inspection.TextSourceFiles sourceFiles
+    )
     {
-        PipelineScope.Current.GenerationContext = this;
+        Config = config;
+        Options = options;
+        Validation = validation;
+        DataLoaders = loaders;
+        _l10n = l10n;
+        SourceFiles = sourceFiles;
     }
 
     public void Init(GenerationContextBuilder builder)
     {
         Assembly = builder.Assembly;
-        IncludeTags = builder.IncludeTags;
-        ExcludeTags = builder.ExcludeTags;
+        IncludeTags = builder.IncludeTags?.ToList();
+        ExcludeTags = builder.ExcludeTags?.ToList();
         if (IncludeTags != null && IncludeTags.Count != 0 && ExcludeTags != null && ExcludeTags.Count > 0)
         {
             throw new LubanException("error.cli.include_exclude_tag_conflict");
         }
-        TimeZone = TimeZoneUtil.GetTimeZone(builder.TimeZone);
-        _exportEmptyGroupsTypes = builder.Assembly.Target.Groups.Any(g => GlobalConf.Groups.FirstOrDefault(gd => gd.Names.Contains(g))?.IsDefault == true);
+        TimeZone = Assembly.TimeZone;
+        _exportEmptyGroupsTypes = builder.Assembly.Target.Groups.Any(g =>
+            Config.Groups.FirstOrDefault(gd => gd.Names.Contains(g))?.IsDefault == true
+        );
 
-        TextProvider = EnvManager.Current.TryGetOption(BuiltinOptionNames.L10NFamily, BuiltinOptionNames.L10NProviderName, false, out string providerName) ?
-            L10NManager.Ins.CreateTextProvider(providerName) : null;
+        TextProvider = Options.TryGetOption(
+            BuiltinOptionNames.L10NFamily,
+            BuiltinOptionNames.L10NProviderName,
+            false,
+            out string providerName
+        )
+            ? _l10n.CreateTextProvider(providerName, this, DataLoaders, SourceFiles, Options)
+            : null;
 
         ExportTables = Assembly.ExportTables;
         ExportTypes = CalculateExportTypes();
@@ -203,17 +225,19 @@ public class GenerationContext
         return refTypes.OrderBy(p => p.Key).Select(p => p.Value).ToList();
     }
 
-    public static string GetInputDataPath()
+    public string GetInputDataPath()
     {
-        return GlobalConf.InputDataDir;
+        return Config.InputDataDir;
     }
 
     public void AddDataTable(DefTable table, List<Record> mainRecords, List<Record> patchRecords)
     {
         s_logger.Debug("AddDataTable name:{} record count:{}", table.FullName, mainRecords.Count);
-        _recordsByTables[table.FullName] = new TableDataInfo(table,
+        _recordsByTables[table.FullName] = new TableDataInfo(
+            table,
             mainRecords.Where(r => r.IsNotFiltered(IncludeTags, ExcludeTags)).ToList(),
-            patchRecords != null ? patchRecords.Where(r => r.IsNotFiltered(IncludeTags, ExcludeTags)).ToList() : null);
+            patchRecords != null ? patchRecords.Where(r => r.IsNotFiltered(IncludeTags, ExcludeTags)).ToList() : null
+        );
     }
 
     public List<Record> GetTableAllDataList(DefTable table)
@@ -234,20 +258,22 @@ public class GenerationContext
         if (keyField != null && (keyField.CType is TInt || keyField.CType is TLong))
         {
             string keyFieldName = keyField.Name;
-            sortedRecords.Sort((a, b) =>
-            {
-                DType keya = a.Data.GetField(keyFieldName);
-                DType keyb = b.Data.GetField(keyFieldName);
-                switch (keya)
+            sortedRecords.Sort(
+                (a, b) =>
                 {
-                    case DInt ai:
-                        return ai.Value.CompareTo((keyb as DInt).Value);
-                    case DLong al:
-                        return al.Value.CompareTo((keyb as DLong).Value);
-                    default:
-                        throw new NotSupportedException();
+                    DType keya = a.Data.GetField(keyFieldName);
+                    DType keyb = b.Data.GetField(keyFieldName);
+                    switch (keya)
+                    {
+                        case DInt ai:
+                            return ai.Value.CompareTo((keyb as DInt).Value);
+                        case DLong al:
+                            return al.Value.CompareTo((keyb as DLong).Value);
+                        default:
+                            throw new NotSupportedException();
+                    }
                 }
-            });
+            );
         }
         return sortedRecords;
     }
@@ -255,15 +281,6 @@ public class GenerationContext
     public TableDataInfo GetTableDataInfo(DefTable table)
     {
         return _recordsByTables[table.FullName];
-    }
-
-    public ICodeStyle GetCodeStyle(string family)
-    {
-        if (EnvManager.Current.TryGetOption(family, BuiltinOptionNames.CodeStyle, true, out var codeStyleName))
-        {
-            return CodeFormatManager.Ins.GetCodeStyle(codeStyleName);
-        }
-        return null;
     }
 
     public object GetUniqueObject(string key)
@@ -300,22 +317,5 @@ public class GenerationContext
         }
     }
 
-    public void LogValidatorFail(IDataValidator validator)
-    {
-        lock (this)
-        {
-            _failedValidatorTypes.Add(validator.GetType());
-        }
-    }
-
-    public bool AnyValidatorFail
-    {
-        get
-        {
-            lock (this)
-            {
-                return _failedValidatorTypes.Count > 0;
-            }
-        }
-    }
+    public bool AnyValidatorFail => Validation.HasFailures;
 }

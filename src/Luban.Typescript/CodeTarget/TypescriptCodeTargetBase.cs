@@ -31,7 +31,7 @@ public abstract class TypescriptCodeTargetBase : AllInOneTemplateCodeTargetBase
 
     protected override string FileSuffixName => "ts";
 
-    protected override ICodeStyle DefaultCodeStyle => CodeFormatManager.Ins.TypescriptDefaultCodeStyle;
+    protected override ICodeStyle DefaultCodeStyle => Context.CodeFormat.TypescriptDefaultCodeStyle;
 
     protected override string DefaultOutputFileName => "schema.ts";
 
@@ -39,11 +39,67 @@ public abstract class TypescriptCodeTargetBase : AllInOneTemplateCodeTargetBase
     {
         // typescript preserved key words
         // remove `type` because it's used frequently
-        "abstract", "as", "any", "boolean", "break", "case", "catch", "class", "const", "continue", "debugger", "declare",
-        "default", "delete", "do", "else", "enum", "export", "extends", "false", "finally", "for", "from", "function", "get",
-        "if", "implements", "import", "in", "instanceof", "interface", "let", "module", "namespace", "new", "null", "number",
-        "object", "package", "private", "protected", "public", "require", "return", "set", "static", "string", "super", "switch",
-        "symbol", "this", "throw", "true", "try", /*"type",*/ "typeof", "undefined", "var", "void", "while", "with", "yield"
+        "abstract",
+        "as",
+        "any",
+        "boolean",
+        "break",
+        "case",
+        "catch",
+        "class",
+        "const",
+        "continue",
+        "debugger",
+        "declare",
+        "default",
+        "delete",
+        "do",
+        "else",
+        "enum",
+        "export",
+        "extends",
+        "false",
+        "finally",
+        "for",
+        "from",
+        "function",
+        "get",
+        "if",
+        "implements",
+        "import",
+        "in",
+        "instanceof",
+        "interface",
+        "let",
+        "module",
+        "namespace",
+        "new",
+        "null",
+        "number",
+        "object",
+        "package",
+        "private",
+        "protected",
+        "public",
+        "require",
+        "return",
+        "set",
+        "static",
+        "string",
+        "super",
+        "switch",
+        "symbol",
+        "this",
+        "throw",
+        "true",
+        "try", /*"type",*/
+        "typeof",
+        "undefined",
+        "var",
+        "void",
+        "while",
+        "with",
+        "yield",
     };
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_preservedKeyWords;

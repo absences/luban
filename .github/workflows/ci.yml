@@ -23,6 +23,12 @@ jobs:
       - name: Restore
         run: dotnet restore src/Luban.sln
 
+      - name: Check execution dependency boundaries
+        run: python3 tests/scripts/check-runtime-dependencies.py
+
+      - name: Check C# formatting
+        run: python3 tests/scripts/format-csharp.py --check
+
       - name: Build
         run: dotnet build src/Luban.sln -c Release --no-restore
 
@@ -40,9 +46,11 @@ jobs:
       - name: Test
         run: dotnet test src/Luban.Tests/Luban.Tests.csproj -c Release --no-build --logger "console;verbosity=normal"
 
-      - name: Exercise Agent CLI and MCP stdio tools
+      - name: Exercise Agent CLI
         timeout-minutes: 2
-        run: python3 tests/codegen/tooling.py
+        run: |
+          python3 tests/codegen/tooling.py
+          python3 tests/scripts/agent-smoke.py --configuration Release
 
   consumers:
     needs: test
@@ -85,8 +93,11 @@ jobs:
       - name: Install Gson
         if: matrix.group == 'java'
         run: |
-          mvn -B -q dependency:get -Dartifact=com.google.code.gson:gson:2.11.0
-          echo "GSON_JAR=$HOME/.m2/repository/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar" >> "$GITHUB_ENV"
+          gson_jar="$RUNNER_TEMP/gson-2.11.0.jar"
+          curl --fail --silent --show-error --location --retry 4 --retry-connrefused \
+            --output "$gson_jar" \
+            https://repo.maven.apache.org/maven2/com/google/code/gson/gson/2.11.0/gson-2.11.0.jar
+          echo "GSON_JAR=$gson_jar" >> "$GITHUB_ENV"
       - uses: actions/setup-node@v4
         if: matrix.group == 'node'
         with:

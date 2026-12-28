@@ -29,6 +29,34 @@ public class DefAssembly
 {
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
+    private static readonly System.Text.Json.JsonSerializerOptions s_snapshotOptions = new()
+    {
+        IgnoreReadOnlyProperties = true,
+    };
+    private readonly byte[] _definitionSnapshot;
+    private readonly byte[] _groupSnapshot;
+    private readonly List<string> _selectedOutputTables;
+
+    /// <summary>Recompile captured definitions with fresh rule instances bound to candidate services.</summary>
+    public DefAssembly Fork(Validator.ValidatorManager validators)
+    {
+        var raw = System.Text.Json.JsonSerializer.Deserialize<RawAssembly>(_definitionSnapshot);
+        var groups = System.Text.Json.JsonSerializer.Deserialize<List<RawGroup>>(_groupSnapshot);
+        return new DefAssembly(
+            raw,
+            Target.Name,
+            _selectedOutputTables.ToList(),
+            groups,
+            _variants,
+            validators,
+            TimeZone
+        );
+    }
+
+    public IReadOnlyList<RawGroup> Groups { get; }
+    public Validator.ValidatorManager Validators { get; }
+    public TimeZoneInfo TimeZone { get; }
+
     public Dictionary<string, DefTypeBase> Types { get; } = new();
 
     public List<DefTypeBase> TypeList { get; } = new();
@@ -56,7 +84,7 @@ public class DefAssembly
 
     public List<DefTable> ExportTables => _exportTables;
 
-    private Dictionary<string, string> _variants;
+    private readonly Dictionary<string, string> _variants;
 
     public bool TryGetVariantName(string variantKey, out string variantName)
     {
@@ -87,9 +115,23 @@ public class DefAssembly
         return _constAliases.TryGetValue(alias, out value);
     }
 
-    public DefAssembly(RawAssembly assembly, string target, List<string> outputTables, List<RawGroup> groupDefs, Dictionary<string, string> variants)
+    public DefAssembly(
+        RawAssembly assembly,
+        string target,
+        List<string> outputTables,
+        List<RawGroup> groupDefs,
+        Dictionary<string, string> variants,
+        Validator.ValidatorManager validators,
+        TimeZoneInfo timeZone = null
+    )
     {
-        _targets = assembly.Targets;
+        _definitionSnapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(assembly, s_snapshotOptions);
+        _groupSnapshot = System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(groupDefs, s_snapshotOptions);
+        _selectedOutputTables = outputTables?.ToList() ?? new();
+        Groups = groupDefs ?? new();
+        Validators = validators ?? throw new ArgumentNullException(nameof(validators));
+        TimeZone = timeZone ?? Utils.TimeZoneUtil.GetTimeZone(null);
+        _targets = assembly.Targets.ToList();
         Target = GetTarget(target);
         if (Target == null)
         {
@@ -97,12 +139,12 @@ public class DefAssembly
         }
         foreach (var g in Target.Groups)
         {
-            if (groupDefs.All(d => !d.Names.Contains(g)))
+            if (Groups.All(d => !d.Names.Contains(g)))
             {
                 throw new LubanException("error.def.target.group_not_defined", target, g);
             }
         }
-        _variants = variants;
+        _variants = variants == null ? null : new(variants, variants.Comparer);
 
         foreach (var c in assembly.ConstAliases)
         {
@@ -131,17 +173,15 @@ public class DefAssembly
             AddCfgTable(table);
         }
 
-        _targets.AddRange(assembly.Targets);
-
         List<DefTable> originTables = GetAllTables();
-        if (outputTables.Count == 0)
+        if (_selectedOutputTables.Count == 0)
         {
             _exportTables = originTables.Where(t => NeedExport(t.Groups, groupDefs)).ToList();
         }
         else
         {
             _exportTables = new List<DefTable>();
-            foreach (var tableName in outputTables)
+            foreach (var tableName in _selectedOutputTables)
             {
                 DefTable table = GetCfgTable(tableName);
                 if (table != null)
@@ -184,18 +224,17 @@ public class DefAssembly
     {
         if (groups.Count == 0)
         {
-            return groupDefs == null || Target.Groups.Any(g => groupDefs.FirstOrDefault(gd => gd.Names.Contains(g))?.IsDefault == true);
+            return groupDefs == null
+                || Target.Groups.Any(g => groupDefs.FirstOrDefault(gd => gd.Names.Contains(g))?.IsDefault == true);
         }
         return groups.Any(g => Target.Groups.Contains(g));
     }
-
 
     private readonly Dictionary<string, DefRefGroup> _refGroups = new();
 
     public Dictionary<string, DefTable> TablesByName { get; } = new();
 
     public Dictionary<string, DefTable> TablesByFullName { get; } = new();
-
 
     private readonly Dictionary<(DefTypeBase, bool), TType> _cacheDefTTypes = new();
 
@@ -207,7 +246,12 @@ public class DefAssembly
         }
         if (!TablesByName.TryAdd(table.Name, table))
         {
-            throw new LubanException(table.Source, "error.def.table.duplicate_name", table.FullName, TablesByName[table.Name].FullName);
+            throw new LubanException(
+                table.Source,
+                "error.def.table.duplicate_name",
+                table.FullName,
+                TablesByName[table.Name].FullName
+            );
         }
     }
 
@@ -215,7 +259,6 @@ public class DefAssembly
     {
         return TablesByFullName.TryGetValue(name, out var t) ? t : null;
     }
-
 
     public List<DefTable> GetAllTables()
     {
@@ -246,13 +289,23 @@ public class DefAssembly
 
         if (!_notCaseSenseTypes.TryAdd(fullName.ToLower(), type))
         {
-            throw new LubanException(type.Source, "error.def.type.duplicate_case_insensitive", fullName, _notCaseSenseTypes[fullName.ToLower()].FullName);
+            throw new LubanException(
+                type.Source,
+                "error.def.type.duplicate_case_insensitive",
+                fullName,
+                _notCaseSenseTypes[fullName.ToLower()].FullName
+            );
         }
 
         string namespaze = type.Namespace;
         if (_namespaces.Add(namespaze) && !_notCaseSenseNamespaces.TryAdd(namespaze.ToLower(), type))
         {
-            throw new LubanException(type.Source, "error.def.type.duplicate_namespace_case_insensitive", fullName, _notCaseSenseNamespaces[namespaze.ToLower()].FullName);
+            throw new LubanException(
+                type.Source,
+                "error.def.type.duplicate_namespace_case_insensitive",
+                fullName,
+                _notCaseSenseNamespaces[namespaze.ToLower()].FullName
+            );
         }
 
         Types.Add(fullName, type);
@@ -335,6 +388,13 @@ public class DefAssembly
 
     public TType CreateType(string module, string type, bool containerElementType)
     {
+        var result = CreateTypeCore(module, type, containerElementType);
+        result.Assembly = this;
+        return result;
+    }
+
+    private TType CreateTypeCore(string module, string type, bool containerElementType)
+    {
         type = DefUtil.TrimBracePairs(type);
         int sepIndex = DefUtil.IndexOfBaseTypeEnd(type);
         if (sepIndex > 0)
@@ -414,7 +474,7 @@ public class DefAssembly
                 return TString.Create(nullable, tags);
             case "time":
             case "datetime":
-                return TDateTime.Create(nullable, tags);
+                return TDateTime.Create(nullable, tags, TimeZone);
             default:
             {
                 var dtype = GetDefTType(module, type, nullable, tags);
@@ -437,12 +497,21 @@ public class DefAssembly
         {
             throw new ArgumentException($"invalid map element type:'{keyValueType}'");
         }
-        return TMap.Create(false, tags,
+        return TMap.Create(
+            false,
+            tags,
             CreateNotContainerType(module, keyValueType.Substring(0, typeSepIndex).Trim(), true),
-            CreateType(module, keyValueType.Substring(typeSepIndex + 1).Trim(), true), isTreeMap);
+            CreateType(module, keyValueType.Substring(typeSepIndex + 1).Trim(), true),
+            isTreeMap
+        );
     }
 
-    TType CreateContainerType(string module, string containerType, Dictionary<string, string> containerTags, string elementType)
+    TType CreateContainerType(
+        string module,
+        string containerType,
+        Dictionary<string, string> containerTags,
+        string elementType
+    )
     {
         switch (containerType)
         {
@@ -465,7 +534,9 @@ public class DefAssembly
                 return CreateMapType(module, containerTags, elementType, false);
             default:
             {
-                throw new ArgumentException($"invalid container type. module:'{module}' container:'{containerType}' element:'{elementType}'");
+                throw new ArgumentException(
+                    $"invalid container type. module:'{module}' container:'{containerType}' element:'{elementType}'"
+                );
             }
         }
     }

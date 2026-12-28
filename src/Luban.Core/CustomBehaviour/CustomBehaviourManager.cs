@@ -18,47 +18,62 @@
 // OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 // SOFTWARE.
 
+using System.Reflection;
 using Luban.Diagnostics;
 using Luban.Pipeline;
-using System.Reflection;
 
 namespace Luban.CustomBehaviour;
 
 public class CustomBehaviourManager
 {
-    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
+    private readonly MessageCatalog _messages;
 
-    public static CustomBehaviourManager Ins => PipelineScope.Current.CustomBehaviour;
+    public CustomBehaviourManager(MessageCatalog messages = null)
+    {
+        _messages = messages ?? MessageCatalog.English;
+    }
+
+    private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private class BehaviourInfo
     {
         public int Priority { get; set; }
 
-        public Func<object> Creator { get; set; }
+        public Func<object[], object> Creator { get; set; }
     }
 
     private readonly Dictionary<(Type, string), BehaviourInfo> _behaviourCreators = new();
 
-    public void Init()
+    public CustomBehaviourManager Fork()
     {
-        _behaviourCreators.Clear();
+        var result = new CustomBehaviourManager(_messages);
+        foreach (var pair in _behaviourCreators)
+        {
+            result._behaviourCreators.Add(pair.Key, pair.Value);
+        }
+
+        return result;
     }
 
-    public T CreateBehaviour<T, C>(string name) where C : Attribute, ICustomBehaviour where T : class
+    public T CreateBehaviour<T, C>(string name, params object[] dependencies)
+        where C : Attribute, ICustomBehaviour
+        where T : class
     {
         if (_behaviourCreators.TryGetValue((typeof(C), name), out var bi))
         {
-            return (T)bi.Creator();
+            return (T)bi.Creator(dependencies);
         }
 
         throw new LubanException("error.behaviour.not_exists", name, typeof(T));
     }
 
-    public bool TryCreateBehaviour<T, C>(string name, out T behaviour) where C : Attribute, ICustomBehaviour where T : class
+    public bool TryCreateBehaviour<T, C>(string name, out T behaviour, params object[] dependencies)
+        where C : Attribute, ICustomBehaviour
+        where T : class
     {
         if (_behaviourCreators.TryGetValue((typeof(C), name), out var bi))
         {
-            behaviour = (T)bi.Creator();
+            behaviour = (T)bi.Creator(dependencies);
             return true;
         }
 
@@ -66,33 +81,37 @@ public class CustomBehaviourManager
         return false;
     }
 
-    public void RegisterBehaviour(Type type, string name, int priority, Func<object> behaviourCreator)
+    public void RegisterBehaviour(Type type, string name, int priority, Func<object[], object> behaviourCreator)
     {
         if (_behaviourCreators.TryGetValue((type, name), out var bi))
         {
             if (bi.Priority >= priority)
             {
-                s_logger.Warn(MessageCatalog.Format("warn.behaviour.ignored", type, name, priority));
+                s_logger.Warn(_messages.Format("warn.behaviour.ignored", type, name, priority));
                 return;
             }
-            s_logger.Debug("Behaviour type:{} name:{} priority:{} is overrided by priority:{}", type, name, bi.Priority, priority);
+            s_logger.Debug(
+                "Behaviour type:{} name:{} priority:{} is overrided by priority:{}",
+                type,
+                name,
+                bi.Priority,
+                priority
+            );
         }
         s_logger.Trace("register behaviour type:{} name:{} priority:{}", type, name, priority);
         _behaviourCreators[(type, name)] = new BehaviourInfo() { Priority = priority, Creator = behaviourCreator };
     }
 
-    public void ScanRegisterBehaviour(Assembly assembly)
+    public void RegisterBehaviour(Type type, string name, int priority, Func<object> creator) =>
+        RegisterBehaviour(type, name, priority, _ => creator());
+
+    internal void RegisterType(Type type)
     {
-        foreach (var t in assembly.GetTypes())
+        foreach (var attr in type.GetCustomAttributes<BehaviourBaseAttribute>())
         {
-            if (t.IsAbstract || t.IsInterface)
-            {
-                continue;
-            }
-            foreach (var attr in t.GetCustomAttributes<BehaviourBaseAttribute>())
-            {
-                RegisterBehaviour(attr.GetType(), attr.Name, attr.Priority, () => Activator.CreateInstance(t));
-            }
+            RegisterBehaviour(attr.GetType(), attr.Name, attr.Priority, dependencies =>
+                BehaviourActivator.Create(type, dependencies)
+            );
         }
     }
 }

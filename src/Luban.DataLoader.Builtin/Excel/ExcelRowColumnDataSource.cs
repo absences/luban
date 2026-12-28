@@ -19,9 +19,9 @@
 // SOFTWARE.
 
 using Luban.DataLoader.Builtin.DataVisitors;
-using Luban.Diagnostics;
 using Luban.Datas;
 using Luban.Defs;
+using Luban.Diagnostics;
 using Luban.Types;
 using Luban.Utils;
 
@@ -35,17 +35,26 @@ namespace Luban.DataLoader.Builtin.Excel;
 [DataLoader("tsv")]
 public class ExcelRowColumnDataSource : DataLoaderBase
 {
+    private readonly MessageCatalog _messages;
+
+    public ExcelRowColumnDataSource()
+        : this(MessageCatalog.English) { }
+
+    public ExcelRowColumnDataSource(MessageCatalog messages)
+    {
+        _messages = messages;
+    }
+
     private static readonly NLog.Logger s_logger = NLog.LogManager.GetCurrentClassLogger();
 
     private readonly List<RowColumnSheet> _sheets = new();
-
 
     public override void Load(string rawUrl, string sheetName, Stream stream)
     {
         s_logger.Trace("{} {}", rawUrl, sheetName);
         RawUrl = rawUrl;
 
-        foreach (RawSheet rawSheet in SheetLoadUtil.LoadRawSheets(rawUrl, sheetName, stream))
+        foreach (RawSheet rawSheet in SheetLoadUtil.LoadRawSheets(rawUrl, sheetName, stream, _messages))
         {
             var sheet = new RowColumnSheet(rawUrl, rawSheet.SheetName);
             sheet.Load(rawSheet);
@@ -67,7 +76,7 @@ public class ExcelRowColumnDataSource : DataLoaderBase
 
     public RawSheetTableDefInfo LoadTableDefInfo(string rawUrl, string sheetName, Stream stream)
     {
-        return SheetLoadUtil.LoadSheetTableDefInfo(rawUrl, sheetName, stream);
+        return SheetLoadUtil.LoadSheetTableDefInfo(rawUrl, sheetName, stream, _messages);
     }
 
     public override List<Record> ReadMulti(TBean type)
@@ -86,7 +95,20 @@ public class ExcelRowColumnDataSource : DataLoaderBase
                         continue;
                     }
                     var data = (DBean)type.Apply(SheetDataCreator.Ins, sheet, row);
-                    datas.Add(new Record(data, sheet.UrlWithParams, DataUtil.ParseTags(tagStr)));
+                    var record = new Record(data, sheet.UrlWithParams, DataUtil.ParseTags(tagStr))
+                    {
+                        SourceFile = RawUrl,
+                        SourceSheet = sheet.SheetName,
+                    };
+                    CaptureLocations(record, row, "", data);
+                    var sourceCell = record.GetSource().Cell;
+                    var sourceRow = System.Text.RegularExpressions.Regex.Match(sourceCell ?? "", "[0-9]+$");
+                    if (sourceRow.Success)
+                    {
+                        record.SourceRecordIndex = int.Parse(sourceRow.Value) - 1;
+                    }
+
+                    datas.Add(record);
                 }
             }
             catch (DataCreateException dce)
@@ -105,5 +127,60 @@ public class ExcelRowColumnDataSource : DataLoaderBase
     public override Record ReadOne(TBean type)
     {
         throw new LubanException("error.excel.singleton_unsupported");
+    }
+
+    private static void CaptureLocations(Record record, TitleRow row, string path, DType data)
+    {
+        // A compound/sep value can only be located to its containing cell, not invented subcells.
+        var match = System.Text.RegularExpressions.Regex.Match(row.Location ?? "", @"^\[([A-Z]+[0-9]+)\]");
+        if (match.Success)
+        {
+            record.Locations[path] = new DiagnosticSource
+            {
+                File = record.SourceFile,
+                Sheet = record.SourceSheet,
+                Cell = match.Groups[1].Value,
+            };
+        }
+
+        if (row.Fields != null && data is DBean bean)
+        {
+            foreach (var field in bean.ImplType.HierarchyFields)
+            {
+                var selected = string.IsNullOrEmpty(field.CurrentVariantNameWithFieldName)
+                    ? null
+                    : row.GetSubTitleNamedRow(field.CurrentVariantNameWithFieldName);
+                selected ??= row.GetSubTitleNamedRow(field.Name);
+                if (selected == null && !string.IsNullOrEmpty(field.Alias))
+                {
+                    selected = row.GetSubTitleNamedRow(field.Alias);
+                }
+
+                if (selected != null)
+                {
+                    CaptureLocations(
+                        record,
+                        selected,
+                        string.IsNullOrEmpty(path) ? field.Name : path + "." + field.Name,
+                        bean.GetField(field.Name)
+                    );
+                }
+            }
+        }
+
+        var elements = data switch
+        {
+            DList x => x.Datas,
+            DArray x => x.Datas,
+            DSet x => x.Datas,
+            _ => null,
+        };
+        if (row.Elements != null && elements != null)
+        {
+            for (int i = 0; i < Math.Min(row.Elements.Count, elements.Count); i++)
+            {
+                CaptureLocations(record, row.Elements[i], path + $"[{i}]", elements[i]);
+            }
+        }
     }
 }

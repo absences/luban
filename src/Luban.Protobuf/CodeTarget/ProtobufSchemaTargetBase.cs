@@ -35,16 +35,52 @@ public abstract class ProtobufSchemaTargetBase : AllInOneTemplateCodeTargetBase
 
     protected override string TemplateDir => "pb";
 
-    protected override ICodeStyle CodeStyle => CodeFormatManager.Ins.NoneCodeStyle;
+    protected override ICodeStyle CodeStyle => Context.CodeFormat.NoneCodeStyle;
 
     protected override string DefaultOutputFileName => "schema.proto";
 
     private static readonly HashSet<string> s_preservedKeyWords = new()
     {
         // protobuf schema preserved key words
-        "package", "optional", "import", "message", "enum", "service", "rpc", "stream", "returns", "oneof", "map", "reserved",
-        "to", "true", "false", "syntax", "repeated", "required", "extend", "extensions", "group", "default", "packed", "option",
-        "int32", "int64", "uint32", "uint64", "sint32", "sint64", "fixed32", "fixed64", "sfixed32", "sfixed64", "float", "double", "bool", "string", "bytes"
+        "package",
+        "optional",
+        "import",
+        "message",
+        "enum",
+        "service",
+        "rpc",
+        "stream",
+        "returns",
+        "oneof",
+        "map",
+        "reserved",
+        "to",
+        "true",
+        "false",
+        "syntax",
+        "repeated",
+        "required",
+        "extend",
+        "extensions",
+        "group",
+        "default",
+        "packed",
+        "option",
+        "int32",
+        "int64",
+        "uint32",
+        "uint64",
+        "sint32",
+        "sint64",
+        "fixed32",
+        "fixed64",
+        "sfixed32",
+        "sfixed64",
+        "float",
+        "double",
+        "bool",
+        "string",
+        "bytes",
     };
 
     protected override IReadOnlySet<string> PreservedKeyWords => s_preservedKeyWords;
@@ -58,14 +94,14 @@ public abstract class ProtobufSchemaTargetBase : AllInOneTemplateCodeTargetBase
         OnCreateTemplateContext(tplCtx);
         var extraEnvs = new ScriptObject
         {
-            { "__ctx", ctx},
-            { "__name", ctx.Target.Manager},
-            { "__namespace", ctx.Target.TopModule},
-            { "__tables", ctx.ExportTables},
-            { "__beans", ctx.ExportBeans},
-            { "__enums", ctx.ExportEnums},
-            { "__code_style", CodeStyle},
-            { "__syntax", Syntax},
+            { "__ctx", ctx },
+            { "__name", ctx.Target.Manager },
+            { "__namespace", ctx.Target.TopModule },
+            { "__tables", ctx.ExportTables },
+            { "__beans", ctx.ExportBeans },
+            { "__enums", ctx.ExportEnums },
+            { "__code_style", CodeStyle },
+            { "__syntax", Syntax },
         };
         tplCtx.PushGlobal(extraEnvs);
         writer.Write(template.Render(tplCtx));
